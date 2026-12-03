@@ -9,13 +9,17 @@ const SUMMARY_DATA_URL = 'https://docs.google.com/spreadsheets/d/1a-uVy2HfZlitzW
 // the GViz sheet-name lookup resolved to a different tab once a same-named tab appeared, and
 // GViz drops cells that don't fit a column's guessed type (e.g. 1,830 QTY INSPECTION values)
 const CFA_DATA_URL = 'https://docs.google.com/spreadsheets/d/1kr0Ae1b5m2cTTY_gKQ6_fIfDkFLoqiWr7RZssGxWF9s/export?format=csv&gid=1623981080';
+const PSI_LEVELS = ['PSI LV.1', 'PSI LV.2'];
+
+const sheet = (url) => axios.get(url).catch(() => ({ data: '' }));
 
 export const fetchData = async () => {
   try {
-    const [rawRes, summaryRes, cfaRes] = await Promise.all([
-      axios.get(RAW_DATA_URL),
-      axios.get(SUMMARY_DATA_URL),
-      axios.get(CFA_DATA_URL).catch(() => ({ data: '' })) // fallback jika link error/kosong
+    const [rawRes, summaryRes, cfaRes, psiResults] = await Promise.all([
+      sheet(RAW_DATA_URL),
+      sheet(SUMMARY_DATA_URL),
+      sheet(CFA_DATA_URL),
+      Promise.allSettled(PSI_LEVELS.map(level => fetchPsiRows(level))),
     ]);
 
     let rawData = Papa.parse(rawRes.data, {
@@ -25,29 +29,24 @@ export const fetchData = async () => {
       transform: (v) => v.trim()
     }).data;
 
-    // ── PSI LV.2 dari database m100 (sistem mobile-100-inspection v0.1, tabel submissions) ──
-    // Diambil lewat API server lokal (server/index.mjs).
-    // Jika API tidak bisa diakses → fallback ke data PSI dari spreadsheet lama.
-    let psiApiRows = [];
-    let psiApiOk = false;
-    try {
-      psiApiRows = await fetchPsiRows('PSI LV.2');
-      psiApiOk = true;
-    } catch (e) {
-      console.warn('PSI API (m100 DB) tidak tersedia — fallback ke Google Sheets untuk PSI LV.2:', e.message);
-    }
-
     // Baris PSI LV.2 dari spreadsheet (laporan AppSheet) — sumber halaman
     // SUPPORTING REPORT PSI LV.2. Disimpan terpisah dari data utama (m100 DB).
     const psiSupportRows = rawData
       .filter(row => getInspectorType(row.inspector, row) === 'PSI LV.2')
       .map(row => ({ ...row, source: 'SHEET' }));
 
-    if (psiApiOk) {
-      // Buang baris PSI LV.2 dari sheet agar tidak dihitung dobel
-      rawData = rawData.filter(row => getInspectorType(row.inspector, row) !== 'PSI LV.2');
-      if (psiApiRows.length) rawData = [...psiApiRows, ...rawData];
-    }
+    const apiLevels = new Set();
+    const psiRows = [];
+    psiResults.forEach((result, index) => {
+      const level = PSI_LEVELS[index];
+      if (result.status === 'fulfilled') {
+        apiLevels.add(level);
+        psiRows.push(...result.value);
+      } else {
+        console.warn(`API M100 tidak tersedia untuk ${level}. Memakai data spreadsheet.`);
+      }
+    });
+    rawData = [...psiRows, ...rawData.filter(row => !apiLevels.has(getInspectorType(row.inspector, row)))];
 
     const summaryData = Papa.parse(summaryRes.data, {
       header: true,
@@ -141,7 +140,7 @@ export const fetchData = async () => {
     }
 
     // psiFromDb: true jika PSI LV.2 di rawData berasal dari m100 DB (bukan fallback sheet)
-    return { rawData, summaryData, psiSupportRows, psiFromDb: psiApiOk };
+    return { rawData, summaryData, psiSupportRows, psiFromDb: apiLevels.has('PSI LV.2') };
   } catch (error) {
     console.error('Error fetching Google Sheets data:', error);
     return { rawData: [], summaryData: [], psiSupportRows: [], psiFromDb: false };

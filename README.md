@@ -6,11 +6,10 @@ Dashboard inspeksi internal (React + Vite + Tailwind CSS v4) untuk tab **PSI LV.
 
 | Tab | Sumber |
 | --- | --- |
-| PSI LV.2 | PostgreSQL sistem **mobile-100-inspection v0.1** (DB `m100`, tabel `submissions`) via API server lokal |
-| 3rd Party T1QM, PSI LV.1, CFA, DLL. | Google Spreadsheet (tidak berubah) |
+| PSI LV.1 dan PSI LV.2 | API Mobile 100% Inspection melalui server dashboard |
+| 3rd Party T1QM, CFA, DLL. | Google Spreadsheet |
 
-- Tab **PSI LV.2** tidak lagi dibaca dari Google Sheets — datanya query langsung dari PostgreSQL melalui API server Node kecil (`server/index.mjs`).
-- **Fallback**: jika API/PSI DB tidak tersedia, tab PSI LV.2 otomatis kembali membaca dari Google Sheets lama sehingga dashboard tetap hidup.
+- Jika API gagal untuk satu level, dashboard memakai spreadsheet untuk level tersebut. Supporting Report PSI LV.2 tetap mengambil data AppSheet.
 
 ## Setup
 
@@ -18,13 +17,12 @@ Dashboard inspeksi internal (React + Vite + Tailwind CSS v4) untuk tab **PSI LV.
 npm install
 ```
 
-Buat file `.env` di root project (dari kredensial sistem mobile-100-inspection v0.1, **tidak di-commit**):
+Buat file `.env` di root project dengan URL API dan kunci yang sama dengan konfigurasi server M100.
 
 ```env
-# PostgreSQL mobile-100-inspection (pengguna dengan hak CREATE/etc untuk runtime API)
-DATABASE_URL=postgres://<user>:<password>@127.0.0.1:5432/m100
-# Folder foto defect yang di-serve /photos (dari .env sistem mobile-100-inspection)
-PHOTO_DIR=path\ke\photo_dir
+M100_API_BASE_URL=https://m100.qdms.web.id
+INLINE_DASHBOARD_API_KEY=<kunci-server-M100>
+VITE_PSI_API_BASE=
 PSI_API_PORT=3011
 PSI_API_CACHE_SECONDS=60
 ```
@@ -38,7 +36,7 @@ npm run psi-server   # API + foto PSI di http://localhost:3011
 npm run dev          # dashboard di http://localhost:5173
 ```
 
-Dev server Vite mem-proxy `/api/psi` dan `/photos` ke `PSI_API_PORT` (default `3011`), sehingga tabel PSI LV.2 tampil dari DB saat development.
+Dev server Vite meneruskan `/api/psi` dan `/photos` ke `PSI_API_PORT` (default `3011`).
 
 ### Production
 
@@ -53,21 +51,22 @@ npm run psi-server   # menyajikan dist/ + endpoint API/foto pada PSI_API_PORT
 
 | Endpoint | Deskripsi |
 | --- | --- |
-| `GET /api/psi/health` | Cek ketersediaan server, DB, dan `PHOTO_DIR` |
-| `GET /api/psi/rows?level=lv2\|lv1\|all` | Data submissions dari DB `m100`, ter-cache 60 detik |
-| `GET /photos/<object_key>` | Foto defect dari `PHOTO_DIR` (anti path traversal) |
+| `GET /api/psi/health` | Cek respons server sumber data PSI |
+| `GET /api/psi/rows?level=lv2\|lv1\|all` | Submissions M100, dengan cache 60 detik per level |
+| `GET /photos/m100/{source}/{id}` | Foto defect efektif dari API M100 |
 | `/*` (statis) | Melayani hasil build `dist/` |
 
-- PS API hanya **read-only** terhadap DB (query `submissions`, `submission_findings`, `submission_photos`).
-- Row DB dipetakan ke format sheet dashboard: tanggal `DD/MM/YYYY`, KPI per inspector, slot defect 1–25 (defect/classification/qty), severity (minor/major/critical), 1 foto per slot, dan `status_po` PASS/FAIL.
+- API baca-saja M100 menyediakan submission aktif, koreksi terbaru, CTQ, Area Soiling, dan foto PSI Lv.2. Server dashboard memetakan data ke format dashboard untuk tabel, KPI, dan ekspor.
+- Kunci API tersedia untuk server Node melalui `INLINE_DASHBOARD_API_KEY`. Browser memanggil server dashboard melalui URL relatif.
 - NBSP (`U+00A0`) di teks DB otomatis dinormalisasi ke spasi biasa.
 
 ## Struktur Penting
 
 ```
-server/index.mjs                    # API server PSI (Node + pg)
+server/index.mjs                    # server Node dan proxy API PSI
+server/m100-api.mjs                 # klien M100 dengan autentikasi server
 src/services/psiApiService.js       # fetch PSI rows & health check dari frontend
-src/services/googleSheetService.js  # Google Sheets + merge/fallback PSI LV.2
+src/services/googleSheetService.js  # Google Sheets + merge/fallback untuk kedua level PSI
 src/pages/Dashboard.jsx             # state, filter tanggal, resolve type
 src/components/DashboardContentView.jsx  # KPI, tabel defect, foto, PDF export
 vite.config.js                      # proxy dev /api/psi & /photos
@@ -78,18 +77,12 @@ vite.config.js                      # proxy dev /api/psi & /photos
 - File `.env` berada di `.gitignore`; konfigurasi server PSI di-override lewat `PSI_API_PORT` / `PSI_API_CACHE_SECONDS`.
 - Port dev default: Vite di `5173`, API PSI di `3011`. Keduanya dapat diubah via env.
 
-## Deploy ke server lain (API tetap di mesin m100)
+## Deploy lintas server
 
 Dashboard bisa di-host di server dengan IP berbeda, sementara DB dan foto m100 tetap di mesin m100.
 
-**Mesin m100** (menjalankan `npm run psi-server`):
-1. `.env`: `DATABASE_URL`, `PHOTO_DIR`, `PSI_API_PORT=3011`, dan `PSI_CORS_ORIGIN=http://<IP_SERVER_BARU>:4173` (beberapa origin dipisah koma; kosong = semua origin diizinkan).
-2. Buka port `PSI_API_PORT` di firewall hanya untuk IP server baru. API tidak memiliki autentikasi.
-3. Cek dari server baru: `curl http://<IP_M100>:3011/api/psi/health`.
+1. Pasang versi M100 yang menyediakan `/v1/integrations/inline-inspection`. Buat kunci dengan `node -p "require('node:crypto').randomBytes(32).toString('base64url')"`, simpan sebagai `INLINE_DASHBOARD_API_KEY` di kedua server, dan restart API M100.
+2. Pada server dashboard, isi `M100_API_BASE_URL` dengan origin HTTPS M100, kosongkan `VITE_PSI_API_BASE`, lalu jalankan `npm run build` dan `npm run psi-server`.
+3. Cek `/api/psi/rows?level=lv1` dan `/api/psi/rows?level=lv2` melalui alamat dashboard.
 
-**Server baru** (menyajikan dashboard):
-1. Clone repo, `npm install`.
-2. `.env`: `VITE_PSI_API_BASE=http://<IP_M100>:3011` (nilai ini tertanam saat build) dan `PSI_API_PORT=4173` (port tempat dashboard di server ini didengarkan; default `3011`).
-3. `npm run build`, lalu `npm run psi-server` **tanpa** `DATABASE_URL` di `.env` — server berjalan dalam mode static-only (menyajikan `dist/` + proxy foto spreadsheet `/appsheet-img`; `/api/psi` nonaktif). Jangan pakai `npm start` (`serve`): tidak punya proxy `/appsheet-img`, sehingga foto Supporting Report tidak tampil.
-4. Buka `http://<IP_SERVER_BARU>:4173`. Buka port 4173 di firewall server baru untuk pengguna dashboard.
-5. Jika dashboard `https`, API m100 juga harus `https` (mixed content diblokir browser).
+Mode lama melalui `DATABASE_URL` dan `PHOTO_DIR` tetap tersedia jika `M100_API_BASE_URL` kosong.
