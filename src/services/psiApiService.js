@@ -1,7 +1,6 @@
 import axios from 'axios';
 
-// API server PSI (server/index.mjs) — sumber data dashboard PSI LV.2 dari
-// database m100 milik sistem mobile-100-inspection v0.1 (tabel submissions).
+// The dashboard server serves both PSI levels and keeps the M100 key on the server.
 const PSI_API_BASE = (import.meta.env.VITE_PSI_API_BASE || '').replace(/\/+$/, ''); // kosong = same-origin (dev proxy / server static)
 
 const LEVELS = {
@@ -13,7 +12,8 @@ const LEVELS = {
 export const fetchPsiRows = async (level = 'PSI LV.2') => {
   const levelParam = LEVELS[level] || 'lv2';
   const res = await axios.get(`${PSI_API_BASE}/api/psi/rows`, { params: { level: levelParam } });
-  const rows = (res.data && res.data.rows) || [];
+  if (!res.data?.ok || !Array.isArray(res.data.rows)) throw new Error('Respons API PSI tidak valid.');
+  const rows = res.data.rows;
   // Flag asal data agar UI/export tidak perlu menebak-nebak
   rows.forEach((r) => {
     r.source = 'M100DB';
