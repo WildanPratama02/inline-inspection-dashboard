@@ -42,7 +42,7 @@ const Dashboard = () => {
     // Swap m100 PSI LV.2 rows for the spreadsheet PSI LV.2 rows
     return {
       ...baseData,
-      raw: [...baseData.psiSupport, ...baseData.raw.filter(r => r.source !== 'M100DB')]
+      raw: [...baseData.psiSupport, ...baseData.raw.filter(r => r.source !== 'M100DB' || r.level !== 'PSI LV.2')]
     };
   }, [baseData, psiSource]);
   const [loading, setLoading] = useState(true);
@@ -117,15 +117,17 @@ const Dashboard = () => {
       // Jika tidak ada data hari ini, fallback ke tanggal terbaru di data
       const today = toLocalISODate(new Date());
 
-      if (result.rawData && result.rawData.length > 0) {
-        const firstItem = result.rawData[0];
+      const lv2 = result.rawData.filter(row => getInspectorType(row.inspector, row) === 'PSI LV.2');
+      const initialRows = lv2.length ? lv2 : result.rawData;
+      if (initialRows.length > 0) {
+        const firstItem = initialRows[0];
         const dateKey = Object.keys(firstItem).find(k =>
           k.toLowerCase().includes('date')
         );
 
         if (dateKey) {
           // Normalisasi semua tanggal di data ke format YYYY-MM-DD
-          const allDates = result.rawData
+          const allDates = initialRows
             .map(item => {
               const ds = item[dateKey];
               if (!ds) return null;
@@ -592,7 +594,10 @@ const Dashboard = () => {
     setActiveTab(newTab);
     // Supporting report only exists for PSI LV.2 — any tab change returns to the m100 source
     setPsiSource('db');
-    resetFilters(newTab === 'T1QM' ? 'ALL' : pickDefaultDate(baseData.raw));
+    const rows = ['PSI LV.1', 'PSI LV.2'].includes(newTab)
+      ? baseData.raw.filter(row => resolveInspectorType(row.inspector, row) === newTab)
+      : baseData.raw;
+    resetFilters(newTab === 'T1QM' ? 'ALL' : pickDefaultDate(rows));
   };
 
   // Toggle PSI LV.2 between the m100 report and the AppSheet supporting report
