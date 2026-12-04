@@ -14,6 +14,7 @@ const DashboardContentView = ({ data, rawData, filters, id, preloadedImages, act
   const isCfa = currentTab === 'CFA';
   const is3rdParty = currentTab === '3rd Party' || isCfa;
   const isT1qm = currentTab === 'T1QM';
+  const isPsiLv1 = currentTab === 'PSI LV.1';
   const kpis = useMemo(() => {
     if (!data || data.length === 0) {
       return { qtyOrder: 0, qtyDefect: 0, rft: '0.0', defectRate: '0.0', aGrade: 0, bGrade: '-', totalAGrade: 0, criticalDefect: 0, majorDefect: 0, minorDefect: 0 };
@@ -269,7 +270,6 @@ const DashboardContentView = ({ data, rawData, filters, id, preloadedImages, act
     const counts = {};
     const imageSelections = {};
     const displayNames = {};
-    const firstItem = data[0] || rawData[0] || {};
     const keyProbe = buildKeyProbe(data, rawData);
 
     const nameKeys = [];
@@ -279,6 +279,7 @@ const DashboardContentView = ({ data, rawData, filters, id, preloadedImages, act
       nameKeys[i] = findKey(keyProbe, `defect_name_${i}`, `defect name ${i}`, `defectname${i}`);
       qtyKeys[i] = findKey(keyProbe, `qty_defect_${i}`, `qty defect ${i}`, `qtydefect${i}`);
 
+      if (isPsiLv1) continue;
       const imageSlotStart = ((i - 1) * 3) + 1;
       imageUrlKeyGroups[i] = [0, 1, 2]
         .map((offset) => {
@@ -329,7 +330,7 @@ const DashboardContentView = ({ data, rawData, filters, id, preloadedImages, act
     return Object.entries(counts)
       .map(([name, value]) => ({ name: displayNames[name] || name, value, url: imageSelections[name]?.url || null }))
       .sort((a, b) => b.value - a.value);
-  }, [data, rawData, filters, isT1qm]);
+  }, [data, rawData, filters, isT1qm, isPsiLv1]);
 
   const defectStats = useMemo(() => allDefectStats.slice(0, 5), [allDefectStats]);
 
@@ -352,6 +353,7 @@ const DashboardContentView = ({ data, rawData, filters, id, preloadedImages, act
   const trendNumeratorLabel = trendUsesTotalDefect ? 'Total Defect' : 'Qty Defect';
 
   const defectImages = useMemo(() => {
+    if (isPsiLv1) return [];
     // If pre-loaded images are provided (PDF export), use them directly
     if (preloadedImages && preloadedImages.length > 0) {
       return preloadedImages.map(img => ({
@@ -367,7 +369,7 @@ const DashboardContentView = ({ data, rawData, filters, id, preloadedImages, act
         url: proxiedUrl
       };
     });
-  }, [defectStats, preloadedImages]);
+  }, [defectStats, preloadedImages, isPsiLv1]);
 
   const headerMetadata = useMemo(() => {
     if (!rawData || rawData.length === 0) return {};
@@ -432,6 +434,32 @@ const DashboardContentView = ({ data, rawData, filters, id, preloadedImages, act
     };
   }, [data, filters, rawData]);
 
+  const metadataFields = [
+    ['PO', headerMetadata.po],
+    ['MODEL', headerMetadata.model],
+    [isCfa ? 'DESTINATION' : 'CRD', headerMetadata.crdDate],
+    [isCfa ? 'FINISH PROD' : 'DESTINATION', headerMetadata.destinasi],
+    ['ARTICLE', headerMetadata.article],
+    ...(!isPsiLv1 ? [[currentTab === 'PSI LV.2' ? 'BUILDING' : 'FACTORY', headerMetadata.factory]] : []),
+    ['CELL / LINE', headerMetadata.cell],
+    [isCfa ? 'INSPECTION DATE' : 'DATE', headerMetadata.date],
+  ];
+  const metadataGrid = (
+    <div className={`grid gap-2 ${isPsiLv1 ? 'grid-cols-2 @lg:grid-cols-4' : 'grid-cols-4'}`}>
+      {metadataFields.map(([label, value]) => (
+        <div
+          key={label}
+          className={`industrial-border px-2 py-1.5 bg-white/5 rounded-sm flex flex-col items-center overflow-hidden ${isPsiLv1 ? 'h-14 @4xl:h-20 last:col-span-2' : 'h-[76px]'}`}
+        >
+          <span className="text-[9px] uppercase font-bold text-white/40 tracking-wider mb-0.5 whitespace-nowrap shrink-0">{label}</span>
+          <div className="w-full flex-1 overflow-y-auto custom-scrollbar flex flex-col items-center min-h-0">
+            <span className="w-full text-center text-[11px] font-bold text-white leading-snug break-words my-auto">{value || '-'}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <div id={id} className="industrial-border bg-primary p-4 relative w-full rounded-sm flex flex-col gap-3">
 
@@ -492,7 +520,7 @@ const DashboardContentView = ({ data, rawData, filters, id, preloadedImages, act
 
       {/* ── Header bar untuk PSI: BUILDING + STATUS PO ── */}
       {['PSI LV.1', 'PSI LV.2'].includes(currentTab) && headerMetadata.factory && headerMetadata.factory !== '-' && (
-        <div className="industrial-border bg-white/5 rounded-sm px-3 py-2 flex items-center gap-3 mb-3 overflow-hidden">
+        <div className={`industrial-border bg-white/5 rounded-sm px-3 py-2 flex items-center gap-3 overflow-hidden ${isPsiLv1 ? '' : 'mb-3'}`}>
           <span className="text-[11px] uppercase font-bold text-white/50 tracking-wider whitespace-nowrap">BUILDING</span>
           <span style={{ writingMode: 'horizontal-tb', textOrientation: 'mixed', whiteSpace: 'normal', wordBreak: 'break-word' }} className="text-[13px] font-bold text-white tracking-wide leading-snug flex-1">{headerMetadata.factory}</span>
 
@@ -508,127 +536,78 @@ const DashboardContentView = ({ data, rawData, filters, id, preloadedImages, act
         </div>
       )}
 
-      {/* Two-column layout — gap-2 seragam */}
-      <div className="flex flex-col lg:flex-row gap-2 w-full">
+      {isPsiLv1 ? (
+        <div className="@container flex flex-col gap-3 min-w-0">
+          <div className="grid grid-cols-1 @4xl:grid-cols-2 gap-3">
+            {metadataGrid}
+            <KPIBox kpis={kpis} activeTab={currentTab} />
+          </div>
+          <div className="grid grid-cols-1 @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
+            <div className="industrial-border bg-white/5 rounded-sm p-2 min-w-0">
+              <DefectChart data={defectStats} height={238} showLongLabels />
+            </div>
+            <TrendDefectChart rows={trendRows} numeratorLabel={trendNumeratorLabel} className="min-w-0" />
+          </div>
+          <div className="industrial-border bg-white/5 rounded-sm p-3 min-w-0">
+            <StatsChart data={data} rawData={rawData} activeTab={currentTab} />
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col lg:flex-row gap-2 w-full">
+          {/* ── LEFT COLUMN ── */}
+          <div className="w-full lg:w-1/2 flex flex-col gap-2 min-w-0">
+            {metadataGrid}
 
-        {/* ── LEFT COLUMN ── */}
-        <div className="w-full lg:w-1/2 flex flex-col gap-2 min-w-0">
-
-          {/* Metadata 4-kolom × 2-baris — sejajar dengan KPI kanan */}
-          <div className="grid grid-cols-4 gap-2">
-
-            {/* ── ROW 1 ── */}
-            {/* PO */}
-            <div className="industrial-border px-2 py-1.5 bg-white/5 rounded-sm flex flex-col items-center h-[76px] overflow-hidden">
-              <span className="text-[9px] uppercase font-bold text-white/40 tracking-wider mb-0.5 whitespace-nowrap shrink-0">PO</span>
-              <div className="w-full flex-1 overflow-y-auto custom-scrollbar flex flex-col items-center min-h-0">
-                <span className="w-full text-center text-[11px] font-bold text-white leading-snug break-words my-auto">{headerMetadata.po || '-'}</span>
-              </div>
-            </div>
-            {/* Model */}
-            <div className="industrial-border px-2 py-1.5 bg-white/5 rounded-sm flex flex-col items-center h-[76px] overflow-hidden">
-              <span className="text-[9px] uppercase font-bold text-white/40 tracking-wider mb-0.5 whitespace-nowrap shrink-0">MODEL</span>
-              <div className="w-full flex-1 overflow-y-auto custom-scrollbar flex flex-col items-center min-h-0">
-                <span className="w-full text-center text-[11px] font-bold text-white leading-snug break-words my-auto">{headerMetadata.model || '-'}</span>
-              </div>
-            </div>
-            {/* CRD */}
-            <div className="industrial-border px-2 py-1.5 bg-white/5 rounded-sm flex flex-col items-center h-[76px] overflow-hidden">
-              <span className="text-[9px] uppercase font-bold text-white/40 tracking-wider mb-0.5 whitespace-nowrap shrink-0">{currentTab === 'CFA' ? 'DESTINATION' : 'CRD'}</span>
-              <div className="w-full flex-1 overflow-y-auto custom-scrollbar flex flex-col items-center min-h-0">
-                <span className="w-full text-center text-[11px] font-bold text-white leading-snug break-words my-auto">{headerMetadata.crdDate || '-'}</span>
-              </div>
-            </div>
-            {/* Destinasi */}
-            <div className="industrial-border px-2 py-1.5 bg-white/5 rounded-sm flex flex-col items-center h-[76px] overflow-hidden">
-              <span className="text-[9px] uppercase font-bold text-white/40 tracking-wider mb-0.5 whitespace-nowrap shrink-0">{currentTab === 'CFA' ? 'FINISH PROD' : 'DESTINATION'}</span>
-              <div className="w-full flex-1 overflow-y-auto custom-scrollbar flex flex-col items-center min-h-0">
-                <span className="w-full text-center text-[11px] font-bold text-white leading-snug break-words my-auto">{headerMetadata.destinasi || '-'}</span>
-              </div>
-            </div>
-
-            {/* ── ROW 2 ── */}
-            {/* Article */}
-            <div className="industrial-border px-2 py-1.5 bg-white/5 rounded-sm flex flex-col items-center h-[76px] overflow-hidden">
-              <span className="text-[9px] uppercase font-bold text-white/40 tracking-wider mb-0.5 whitespace-nowrap shrink-0">ARTICLE</span>
-              <div className="w-full flex-1 overflow-y-auto custom-scrollbar flex flex-col items-center min-h-0">
-                <span className="w-full text-center text-[11px] font-bold text-white leading-snug break-words my-auto">{headerMetadata.article || '-'}</span>
-              </div>
-            </div>
-            {/* Factory / Building */}
-            <div className="industrial-border px-2 py-1.5 bg-white/5 rounded-sm flex flex-col items-center h-[76px] overflow-hidden">
-              <span className="text-[9px] uppercase font-bold text-white/40 tracking-wider mb-0.5 whitespace-nowrap shrink-0">{['PSI LV.1', 'PSI LV.2'].includes(currentTab) ? 'BUILDING' : 'FACTORY'}</span>
-              <div className="w-full flex-1 overflow-y-auto custom-scrollbar flex flex-col items-center min-h-0">
-                <span className="w-full text-center text-[11px] font-bold text-white leading-snug break-words my-auto">{headerMetadata.factory || '-'}</span>
-              </div>
-            </div>
-            {/* Cell */}
-            <div className="industrial-border px-2 py-1.5 bg-white/5 rounded-sm flex flex-col items-center h-[76px] overflow-hidden">
-              <span className="text-[9px] uppercase font-bold text-white/40 tracking-wider mb-0.5 whitespace-nowrap shrink-0">CELL / LINE</span>
-              <div className="w-full flex-1 overflow-y-auto custom-scrollbar flex flex-col items-center min-h-0">
-                <span className="w-full text-center text-[11px] font-bold text-white leading-snug break-words my-auto">{headerMetadata.cell || '-'}</span>
-              </div>
-            </div>
-            {/* Date */}
-            <div className="industrial-border px-2 py-1.5 bg-white/5 rounded-sm flex flex-col items-center h-[76px] overflow-hidden">
-              <span className="text-[9px] uppercase font-bold text-white/40 tracking-wider mb-0.5 whitespace-nowrap shrink-0">{currentTab === 'CFA' ? 'INSPECTION DATE' : 'DATE'}</span>
-              <div className="w-full flex-1 overflow-y-auto custom-scrollbar flex flex-col items-center min-h-0">
-                <span className="w-full text-center text-[11px] font-bold text-white leading-snug break-words my-auto">{headerMetadata.date || '-'}</span>
-              </div>
-            </div>
-
+            {isCfa ? (
+              <>
+                {/* CFA Report Layout: TOP 5 DEFECT + TREND DEFECT side by side */}
+                <div className="flex flex-row gap-2 w-full min-w-0">
+                  <div className="industrial-border bg-white/5 pb-2 min-w-0 flex-[3]">
+                    <DefectChart data={defectStats} height={278} />
+                  </div>
+                  <TrendDefectChart rows={trendRows} denominatorLabel="Sample Lot" height={250} className="min-w-0 flex-[2]" />
+                </div>
+              </>
+            ) : is3rdParty ? (
+              <>
+                {/* 3rd Party Layout: DefectChart full width */}
+                <div className="industrial-border bg-white/5 pb-2 w-full min-w-0">
+                  <DefectChart data={defectStats} height={260} />
+                </div>
+                <TrendDefectChart rows={trendRows} numeratorLabel={trendNumeratorLabel} />
+                {/* Building Status Chart */}
+                <div className="w-full flex-1 flex flex-col min-h-0">
+                  <BuildingStatusChart data={data} rawData={rawData} activeTab={currentTab} />
+                </div>
+              </>
+            ) : (
+              <>
+                {/* PSI Layout: DefectChart + StatsChart */}
+                <div className="industrial-border bg-white/5 pb-2">
+                  <DefectChart data={defectStats} />
+                </div>
+                <TrendDefectChart rows={trendRows} numeratorLabel={trendNumeratorLabel} />
+                <div className="industrial-border bg-white/5 p-3 flex-1 flex flex-col min-h-0">
+                  <StatsChart data={data} rawData={rawData} filters={filters} activeTab={currentTab} />
+                </div>
+              </>
+            )}
           </div>
 
-          {isCfa ? (
-            <>
-              {/* CFA Report Layout: TOP 5 DEFECT + TREND DEFECT side by side */}
-              <div className="flex flex-row gap-2 w-full min-w-0">
-                <div className="industrial-border bg-white/5 pb-2 min-w-0 flex-[3]">
-                  <DefectChart data={defectStats} height={278} />
-                </div>
-                <TrendDefectChart rows={trendRows} denominatorLabel="Sample Lot" height={250} className="min-w-0 flex-[2]" />
-              </div>
-            </>
-          ) : is3rdParty ? (
-            <>
-              {/* 3rd Party Layout: DefectChart full width */}
-              <div className="industrial-border bg-white/5 pb-2 w-full min-w-0">
-                <DefectChart data={defectStats} height={260} />
-              </div>
-              <TrendDefectChart rows={trendRows} numeratorLabel={trendNumeratorLabel} />
-              {/* Building Status Chart */}
-              <div className="w-full flex-1 flex flex-col min-h-0">
-                <BuildingStatusChart data={data} rawData={rawData} activeTab={currentTab} />
-              </div>
-            </>
-          ) : (
-            <>
-              {/* PSI Layout: DefectChart + StatsChart */}
-              <div className="industrial-border bg-white/5 pb-2">
-                <DefectChart data={defectStats} />
-              </div>
-              {/* PSI LV.1, PSI LV.2, T1QM */}
-              <TrendDefectChart rows={trendRows} numeratorLabel={trendNumeratorLabel} />
-              <div className="industrial-border bg-white/5 p-3 flex-1 flex flex-col min-h-0">
-                <StatsChart data={data} rawData={rawData} filters={filters} activeTab={currentTab} />
-              </div>
-            </>
-          )}
-        </div>
+          {/* ── RIGHT COLUMN ── */}
+          <div className="w-full lg:w-1/2 flex flex-col gap-2 min-w-0">
+            {/* KPI Boxes */}
+            <KPIBox kpis={kpis} metadata={headerMetadata} is3rdParty={is3rdParty} activeTab={currentTab} />
+            {/* CFA Report: Severity Breakdown (Inspector moved to bottom row) */}
+            {isCfa ? (
+              <CfaSeverityChart data={data} />
+            ) : (
+              <DefectImages defects={defectImages} />
+            )}
+          </div>
 
-        {/* ── RIGHT COLUMN ── */}
-        <div className="w-full lg:w-1/2 flex flex-col gap-2 min-w-0">
-          {/* KPI Boxes */}
-          <KPIBox kpis={kpis} metadata={headerMetadata} is3rdParty={is3rdParty} activeTab={currentTab} />
-          {/* CFA Report: Severity Breakdown (Inspector moved to bottom row) */}
-          {isCfa ? (
-            <CfaSeverityChart data={data} />
-          ) : (
-            <DefectImages defects={defectImages} />
-          )}
         </div>
-
-      </div>
+      )}
 
       {/* ── CFA Bottom Row: BuildingStatus + InspectorPerformance — equal height ── */}
       {isCfa && (

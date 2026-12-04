@@ -149,7 +149,7 @@ const StatsChart = ({ data = [], rawData = [], activeTab }) => {
               tickFormatter={v => `${v}%`}
             />
             <Tooltip content={<CustomTooltip />} />
-            <Bar dataKey="RFT" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+            <Bar dataKey="RFT" radius={[4, 4, 0, 0]} maxBarSize={activeTab === 'PSI LV.1' ? 112 : undefined} isAnimationActive={false}>
               {chartData.map((entry, index) => (
                 <Cell key={`cell-${index}`} fill={entry.fill} fillOpacity={0.85} />
               ))}
