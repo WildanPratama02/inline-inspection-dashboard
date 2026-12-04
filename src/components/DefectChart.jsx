@@ -1,7 +1,6 @@
-import React from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList, useChartWidth } from 'recharts';
 
-const formatDefectLabel = (text, maxCharsPerLine = 22) => {
+const formatDefectLabel = (text, maxCharsPerLine, maxLines) => {
   if (!text) return [''];
   const val = String(text).trim();
   if (val.length <= maxCharsPerLine) return [val];
@@ -20,27 +19,25 @@ const formatDefectLabel = (text, maxCharsPerLine = 22) => {
   });
   if (currentLine) lines.push(currentLine);
 
-  if (lines.length > 2) {
-    const l1 = lines[0];
-    const l2 = lines.slice(1).join(' ');
-    if (l2.length > maxCharsPerLine + 3) {
-      return [l1, l2.substring(0, maxCharsPerLine) + '…'];
-    }
-    return [l1, l2];
+  if (lines.length > maxLines) {
+    const lastLine = lines.slice(maxLines - 1).join(' ');
+    const label = lastLine.length > maxCharsPerLine + 3 ? `${lastLine.slice(0, maxCharsPerLine)}…` : lastLine;
+    return [...lines.slice(0, maxLines - 1), label];
   }
 
   return lines;
 };
 
-const CustomYAxisTick = ({ x, y, payload }) => {
+const CustomYAxisTick = ({ x, y, payload, maxCharsPerLine, maxLines }) => {
   if (!payload || !payload.value) return null;
-  const lines = formatDefectLabel(payload.value, 22);
+  const lines = formatDefectLabel(payload.value, maxCharsPerLine, maxLines);
 
   const maxLen = Math.max(...lines.map(l => l.length));
-  const fontSize = maxLen > 24 ? 7.5 : maxLen > 18 ? 8.5 : 9.5;
+  const fontSize = maxLines === 3 ? 10 : maxLen > 24 ? 7.5 : maxLen > 18 ? 8.5 : 9.5;
 
   return (
     <g transform={`translate(${x},${y})`}>
+      <title>{payload.value}</title>
       {lines.map((line, index) => {
         const totalLines = lines.length;
         const dy = (index - (totalLines - 1) / 2) * (fontSize + 3);
@@ -63,7 +60,25 @@ const CustomYAxisTick = ({ x, y, payload }) => {
   );
 };
 
-const DefectChart = ({ data, height = 210 }) => {
+const DefectNameAxis = ({ showLongLabels }) => {
+  const chartWidth = useChartWidth();
+  const width = showLongLabels ? Math.min(270, Math.round((chartWidth ?? 300) * 0.49)) : 145;
+  const maxCharsPerLine = showLongLabels ? Math.max(12, Math.floor((width - 10) / 6.5)) : 22;
+
+  return (
+    <YAxis
+      dataKey="name"
+      type="category"
+      stroke="white"
+      width={width}
+      tick={<CustomYAxisTick maxCharsPerLine={maxCharsPerLine} maxLines={showLongLabels ? 3 : 2} />}
+      axisLine={false}
+      tickLine={false}
+    />
+  );
+};
+
+const DefectChart = ({ data, height = 210, showLongLabels = false }) => {
   // Calculate max value from data
   const maxVal = data.length > 0 ? Math.max(...data.map(d => d.value), 0) : 0;
   
@@ -105,15 +120,7 @@ const DefectChart = ({ data, height = 210 }) => {
               tickLine={{ stroke: 'rgba(255,255,255,0.15)' }}
               axisLine={{ stroke: 'rgba(255,255,255,0.15)' }}
             />
-            <YAxis 
-              dataKey="name" 
-              type="category" 
-              stroke="white" 
-              width={145}
-              tick={<CustomYAxisTick />}
-              axisLine={false}
-              tickLine={false}
-            />
+            <DefectNameAxis showLongLabels={showLongLabels} />
             <Tooltip 
               cursor={{ fill: 'rgba(255,255,255,0.1)' }}
               contentStyle={{ backgroundColor: '#1A0F5A', borderColor: 'rgba(255,255,255,0.2)' }}
