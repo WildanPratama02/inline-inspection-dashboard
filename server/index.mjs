@@ -1,18 +1,19 @@
-// PSI Dashboard API server
-// Membaca database m100 (tabel submissions + submission_findings + submission_photos)
-// dari sistem mobile-100-inspection v0.1, lalu men-serve data untuk tab PSI LV.2.
+// PSI Dashboard API server. Proxies M100 submissions and photos for the two PSI tabs.
 //
 // Endpoint:
-//   GET /api/psi/rows?level=lvl2|lvl1|all  → rows siap pakai untuk dashboard
-//   GET /api/psi/health                    → cek status server & DB
-//   GET /photos/<object_key>               → file foto defect dari PHOTO_DIR
+//   GET /api/psi/rows?level=lv2|lv1|all   → rows siap pakai untuk dashboard
+//   GET /api/psi/health                    → cek status sumber data
+//   GET /photos/m100/<source>/<id>         → JPEG dari API M100
 //   GET /appsheet-img/template/gettablefileurl?... → proxy foto AppSheet (spreadsheet)
 //   (static)                               → dist/ build frontend (production)
 import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { createM100Client } from './m100-api.mjs';
 
 // Kolom `date` PostgreSQL (oid 1082) secara default di-parsi node-postgres
 // menjadi JS Date local-midnight, sehingga toISOString() di zona UTC+X
@@ -33,7 +34,7 @@ try {
     if (match && !match[1].startsWith('#')) envVars[match[1]] = match[2];
   }
 } catch { /* .env tidak ada — pakai process.env */ }
-const env = (key, fallback) => envVars[key] || process.env[key] || fallback;
+const env = (key, fallback) => process.env[key] ?? envVars[key] ?? fallback;
 
 const DATABASE_URL = env('DATABASE_URL', '');
 const PHOTO_DIR = path.resolve(env('PHOTO_DIR', ''));
@@ -41,11 +42,13 @@ const PORT = parseInt(env('PSI_API_PORT', '3011'), 10);
 // Origin dashboard yang boleh memanggil API (pisahkan dengan koma). Kosong = semua (*).
 const CORS_ORIGINS = env('PSI_CORS_ORIGIN', '').split(',').map((o) => o.trim()).filter(Boolean);
 const CACHE_SECONDS = parseInt(env('PSI_API_CACHE_SECONDS', '60'), 10);
+const M100_API_BASE_URL = env('M100_API_BASE_URL', '');
+const m100 = M100_API_BASE_URL
+  ? createM100Client(M100_API_BASE_URL, env('INLINE_DASHBOARD_API_KEY', ''))
+  : null;
 
-// Tanpa DATABASE_URL server berjalan dalam mode "static-only": hanya menyajikan dist/
-// dan proxy /appsheet-img. Dipakai di server dashboard yang mengambil data PSI dari
-// API m100 di host lain (VITE_PSI_API_BASE). Endpoint /api/psi/* dan /photos/ nonaktif.
-const pool = DATABASE_URL
+// The legacy database connection is used when the M100 API is unconfigured.
+const pool = !m100 && DATABASE_URL
   ? new pg.Pool({
     connectionString: DATABASE_URL,
     max: 5,
@@ -127,24 +130,30 @@ function mapRowToDashboard(row) {
   // Findings → slot defect 1..25 (urutan sesuai unique constraint secara stabil)
   const findings = (row.findings || []).slice().sort((a, b) =>
     String(a.defect_id).localeCompare(String(b.defect_id)) || a.finding_id - b.finding_id);
-  const photoMap = new Map((row.photos || []).map(p => [String(p.defect_id), p.object_key]));
+  const slotKey = (defect, soiling) => `${defect}|${soiling || ''}`;
+  const photoMap = new Map((row.photos || []).map(p => [
+    slotKey(p.defect_id, p.soiling_area_id),
+    p.object_key ? `/photos/${p.object_key}` : `/photos/m100/${p.source}/${p.id}`,
+  ]));
 
   let totalMinor = 0, totalMajor = 0, totalCritical = 0;
   const slots = {};
-  findings.slice(0, 25).forEach((f, i) => {
+  findings.forEach((f, i) => {
     const slot = i + 1;
     const qty = toNumber(f.qty);
     const sev = String(f.severity || '').toUpperCase();
     if (sev === 'MINOR') totalMinor += qty;
     else if (sev === 'MAJOR') totalMajor += qty;
     else if (sev === 'CRITICAL') totalCritical += qty;
+    if (slot > 25) return;
     slots[`defect_name_${slot}`] = String(f.defect_name || '');
     slots[`classification_${slot}`] = sev;
     slots[`qty_defect_${slot}`] = qty;
-    // Layout sheet: 1 slot defect punya maksimal 3 kolom foto (link{n}).
-    // m100 hanya menyimpan 1 foto per defect — taruh di kolom pertama slot.
-    const objectKey = photoMap.get(String(f.defect_id));
-    if (objectKey) slots[`link${(slot - 1) * 3 + 1}`] = `/photos/${objectKey}`;
+    slots[`ctq_${slot}`] = f.ctq_name || '';
+    slots[`soiling_area_${slot}`] = f.soiling_area_name || '';
+    const exact = photoMap.get(slotKey(f.defect_id, f.soiling_area_id));
+    const photo = exact ?? (row.photo_rule === 'ALL_SOILING' ? undefined : photoMap.get(slotKey(f.defect_id)));
+    if (photo) slots[`link${(slot - 1) * 3 + 1}`] = photo;
   });
 
   // RFT DB disimpan desimal 0..1 (mis. 0.9) → tampil "90.0%" seperti sheet.
@@ -167,6 +176,7 @@ function mapRowToDashboard(row) {
     article: cleanText(row.article),
     po: cleanText(row.po),
     partial: row.partial_no ? String(row.partial_no) : '',
+    partial_qty: row.partial_qty == null ? null : toNumber(row.partial_qty),
     destination: cleanText(row.destination),
     crd: formatDateOrDash(row.crd),
     podd: formatDateOrDash(row.podd),
@@ -214,6 +224,32 @@ async function fetchPsiRows() {
     return rows;
   } finally {
     client.release();
+  }
+}
+
+const upstreamRows = new Map();
+async function rowsForLevel(level) {
+  if (!m100) {
+    const rows = await fetchPsiRows();
+    const label = level === 'lv1' ? 'PSI LV.1' : 'PSI LV.2';
+    return level === 'all' ? rows : rows.filter(row => row.level === label);
+  }
+  if (level === 'all') {
+    const [lv1, lv2] = await Promise.all([rowsForLevel('lv1'), rowsForLevel('lv2')]);
+    return [...lv1, ...lv2];
+  }
+  const existing = upstreamRows.get(level);
+  if (existing && Date.now() < existing.expires) return existing.rows;
+  const rows = m100.submissions(level).then(items => items.map(mapRowToDashboard));
+  const entry = { rows, expires: Infinity };
+  upstreamRows.set(level, entry);
+  try {
+    const result = await rows;
+    entry.expires = Date.now() + CACHE_SECONDS * 1000;
+    return result;
+  } catch (error) {
+    upstreamRows.delete(level);
+    throw error;
   }
 }
 
@@ -313,22 +349,37 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
 
   try {
+    if ((pathname.startsWith('/api/psi/') || pathname.startsWith('/photos/')) && !['GET', 'HEAD'].includes(req.method)) {
+      res.writeHead(405, { Allow: 'GET, HEAD, OPTIONS' }).end();
+      return;
+    }
+
     // 1) API data PSI
-    if (!pool && (pathname.startsWith('/api/psi/') || pathname.startsWith('/photos/'))) {
+    if (!m100 && !pool && (pathname.startsWith('/api/psi/') || pathname.startsWith('/photos/'))) {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: false, error: 'DATABASE_URL tidak diset — server ini mode static-only' }));
       return;
     }
     if (pathname === '/api/psi/rows') {
       const level = (url.searchParams.get('level') || 'lv2').toLowerCase();
-      const where = level === 'all' ? '' : level === 'lv1' ? 'PSI lv.1' : level === 'lv2' ? 'PSI lv.2' : '';
-      const rows = await fetchPsiRows();
-      const filtered = where ? rows.filter(r => r.level === where.toUpperCase()) : rows;
+      if (!['lv1', 'lv2', 'all'].includes(level)) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'level harus lv1, lv2, atau all' }));
+        return;
+      }
+      const rows = await rowsForLevel(level);
+      const label = level === 'all' ? 'all' : level === 'lv1' ? 'PSI lv.1' : 'PSI lv.2';
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ ok: true, level: where || 'all', rows: filtered }));
+      res.end(JSON.stringify({ ok: true, level: label, rows }));
       return;
     }
     if (pathname === '/api/psi/health') {
+      if (m100) {
+        const ok = await m100.health();
+        res.writeHead(ok ? 200 : 502, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok, source: 'm100-api' }));
+        return;
+      }
       const client = await pool.connect();
       try { await client.query('SELECT 1'); } finally { client.release(); }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -337,7 +388,24 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 2) Foto defect
-    if (pathname.startsWith('/photos/')) { servePhoto(pathname, res); return; }
+    if (pathname.startsWith('/photos/')) {
+      if (!m100) { servePhoto(pathname, res); return; }
+      const photo = /^\/photos\/m100\/(original|revision)\/([1-9][0-9]{0,15})$/.exec(pathname);
+      if (!photo) { res.writeHead(404).end(); return; }
+      const response = await m100.photo(photo[1], photo[2]);
+      if (!response.ok) {
+        await response.body?.cancel();
+        res.writeHead(response.status === 404 ? 404 : 502).end();
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'image/jpeg',
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      await pipeline(Readable.fromWeb(response.body), res);
+      return;
+    }
     if (pathname.startsWith('/appsheet-img/')) { await proxyAppsheetImage(url, res); return; }
 
     // 3) Static dist (production: jalankan server ini, bukan `serve`)
@@ -348,14 +416,17 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
   } catch (err) {
     console.error('[psi-api]', err);
+    if (res.headersSent || res.destroyed) { res.destroy(); return; }
     res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: false, error: err.message }));
+    res.end(JSON.stringify({ ok: false, error: 'Sumber data PSI tidak tersedia' }));
   }
 });
 
 server.listen(PORT, () => {
-  console.log(`[psi-api] PSI dashboard API aktif di http://localhost:${PORT}`);
-  if (pool) {
+  console.log(`[psi-api] PSI dashboard API aktif di http://localhost:${server.address().port}`);
+  if (m100) {
+    console.log('[psi-api] Sumber data PSI LV.1 dan LV.2: API M100');
+  } else if (pool) {
     console.log(`[psi-api] DB: ${DATABASE_URL.replace(/:[^:@/]+@/, ':***@')}`);
     console.log(`[psi-api] PHOTO_DIR: ${PHOTO_DIR}`);
   } else {
