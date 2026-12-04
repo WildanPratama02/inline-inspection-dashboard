@@ -145,6 +145,7 @@ const DashboardExportController = ({ filteredData, rawData, filters, activeTab, 
 
   const currentTab = activeTab || (filters && filters.activeTab) || (filters && filters.inspectorType && filters.inspectorType.includes('3rd Party') ? '3rd Party' : filters && filters.inspectorType && filters.inspectorType.includes('CFA') ? 'CFA' : 'PSI LV.2');
   const isGroupByFactory = ['PSI LV.1', 'PSI LV.2', '3rd Party'].includes(currentTab);
+  const hasDefectPhotos = currentTab !== 'PSI LV.1';
 
   useEffect(() => {
     if (hasStarted.current) return;
@@ -207,13 +208,12 @@ const DashboardExportController = ({ filteredData, rawData, filters, activeTab, 
         const pageLabel = isGroupByFactory ? `Factory ${page.factory}` : `${page.cell} - ${page.po}`;
 
         onProgress(
-          `Fetching images for page ${idx + 1} of ${pages.length} (${pageLabel})...`,
+          `${hasDefectPhotos ? 'Fetching images for' : 'Preparing'} page ${idx + 1} of ${pages.length} (${pageLabel})...`,
           idx + 1,
           pages.length
         );
 
-        // 1. Pre-fetch all images for this page as data URIs
-        const images = await computeDefectImagesForPage(page.data, rawData);
+        const images = hasDefectPhotos ? await computeDefectImagesForPage(page.data, rawData) : [];
 
         // 2. Detect inspectorType for this page's data
         const inspectorKey = findKey(rawData[0] || {}, 'inspector');
