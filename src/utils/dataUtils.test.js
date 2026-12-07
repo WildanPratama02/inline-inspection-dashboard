@@ -113,7 +113,7 @@ test('trend defect rate uses the Total Defect of rows that have the group defect
   assert.deepEqual(res.map((r) => [r.label, r.qty, r.inspection]), [['Soiling', 22, 250], ['Bonding', 31, 205]]);
   const onlyF313 = computeTrendDefectFromRows(rows.slice(0, 1), { inspectionKey: 'qty_inspection', totalDefectKey: 'total_defect' });
   assert.equal(onlyF313[1].rate, 22.5);
-  // Each matching defect slot counts its row again; LACE contamination and OVERFLOWING CEMENT are not Soiling
+  // Each matching defect slot counts its row again; LACE contamination and OVERFLOWING CEMENT are Soiling
   const multi = [
     {
       qty_inspection: 327, total_defect: 152,
@@ -123,12 +123,12 @@ test('trend defect rate uses the Total Defect of rows that have the group defect
     },
   ];
   const psi = computeTrendDefectFromRows(multi, { inspectionKey: 'qty_inspection', totalDefectKey: 'total_defect', soilingExclude: trendSoilingExclude('PSI LV.2') });
-  assert.deepEqual(psi.map((r) => [r.label, r.qty, r.inspection]), [['Soiling', 456, 981], ['Bonding', 152, 327]]);
-  // 3rd Party keeps OVERFLOWING CEMENT in Soiling
+  assert.deepEqual(psi.map((r) => [r.label, r.qty, r.inspection]), [['Soiling', 760, 1635], ['Bonding', 152, 327]]);
+  // 3rd Party: same result
   const party3 = computeTrendDefectFromRows(multi, { inspectionKey: 'qty_inspection', totalDefectKey: 'total_defect', soilingExclude: trendSoilingExclude('3rd Party') });
-  assert.deepEqual(party3.map((r) => [r.qty, r.inspection]), [[608, 1308], [152, 327]]);
-  assert.equal(usesTotalDefectTrend('PSI LV.2') && usesTotalDefectTrend('3rd Party'), true);
-  assert.equal(usesTotalDefectTrend('CFA') || usesTotalDefectTrend('PSI LV.1') || usesTotalDefectTrend('T1QM'), false);
+  assert.deepEqual(party3.map((r) => [r.qty, r.inspection]), [[760, 1635], [152, 327]]);
+  assert.equal(usesTotalDefectTrend('3rd Party'), false);
+  assert.equal(usesTotalDefectTrend('CFA') || usesTotalDefectTrend('PSI LV.1') || usesTotalDefectTrend('PSI LV.2') || usesTotalDefectTrend('T1QM'), false);
 });
 
 test('builds round percent ticks for the trend chart', () => {
@@ -152,4 +152,21 @@ test('trend groups follow the CFA defect filter lists (Bonding / Soiling)', () =
   ].forEach((name) => assert.equal(groupOf(name), 'SOILING', name));
   ['BEDA WARNA EYESTAY', 'DAMAGE MATERIAL', 'DELAMINATION NO SEW', 'OFF CENTER', 'PADING SHAPE']
     .forEach((name) => assert.equal(groupOf(name), null, name));
+});
+
+test('PSI LV.2 trend = group qty defect / qty inspection (row counted once)', () => {
+  const rows = [{ qty_inspection: 65, total_defect: 65,
+    defect_name_1: 'UPPER APPEARANCE : CONTAMINATION', qty_defect_1: 20,
+    defect_name_2: 'OVER CEMENTING OR PRIMING', qty_defect_2: 6,
+    defect_name_3: 'BONDING GAP (<=4mm)', qty_defect_3: 14 }];
+  const r = computeTrendDefectFromRows(rows, { inspectionKey: 'qty_inspection', soilingExclude: trendSoilingExclude('PSI LV.2') });
+  assert.deepEqual(r.map((x) => [x.label, x.qty, x.inspection]), [['Soiling', 26, 65], ['Bonding', 14, 65]]);
+});
+
+test('LACE / VELCRO / SPEED LACE : CONTAMINATION counts as Soiling', () => {
+  const rows = [{ qty_inspection: 100, defect_name_1: 'LACE / VELCRO / SPEED LACE : CONTAMINATION', qty_defect_1: 5 }];
+  for (const tab of ['PSI LV.2', '3rd Party']) {
+    const r = computeTrendDefectFromRows(rows, { inspectionKey: 'qty_inspection', soilingExclude: trendSoilingExclude(tab) });
+    assert.deepEqual([r[0].qty, r[0].inspection], [5, 100]);
+  }
 });
