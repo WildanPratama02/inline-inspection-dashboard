@@ -39,7 +39,7 @@ const EmailTrendDefectChart = ({ rows = [], height = 170 }) => {
         TREND DEFECT
       </div>
       <div style={{ fontSize: '8.5px', color: '#78350f', textAlign: 'center', margin: '3px 0 2px' }}>
-        % Defect = Total Defect / Qty Inspection
+        % Defect = Qty Defect / Qty Inspection
       </div>
       <div style={{ width: '100%', height: `${height}px` }}>
         <ResponsiveContainer width="100%" height="100%">
