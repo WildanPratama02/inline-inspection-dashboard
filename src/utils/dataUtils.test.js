@@ -170,3 +170,19 @@ test('LACE / VELCRO / SPEED LACE : CONTAMINATION counts as Soiling', () => {
     assert.deepEqual([r[0].qty, r[0].inspection], [5, 100]);
   }
 });
+
+test('builds one Defect Area row per defect slot with its photo', async () => {
+  const { buildDefectAreaRows } = await import('./dataUtils.js');
+  const rows = [{
+    date: '2026-12-05', po: '0903581209', article: 'IH9795', model: 'GALAXY 8 W',
+    defect_name_1: 'BONDING GAP', qty_defect_1: 14, link1: '-', link2: 'https://www.appsheet.com/a.jpg', link3: '',
+    defect_name_2: 'CONTAMINATION', qty_defect_2: 26, link4: '', link5: '', link6: '',
+    defect_name_3: '-', qty_defect_3: 0,
+  }];
+  const res = buildDefectAreaRows(rows, rows);
+  assert.deepEqual(res.map((r) => [r.defectName, r.qty, r.photoUrl, r.article]), [
+    ['CONTAMINATION', 26, null, 'IH9795'],
+    ['BONDING GAP', 14, 'https://www.appsheet.com/a.jpg', 'IH9795'],
+  ]);
+  assert.equal(buildDefectAreaRows(rows, rows, { includeDefect: (n) => n === 'BONDING GAP' }).length, 1);
+});

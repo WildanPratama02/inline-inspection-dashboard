@@ -405,3 +405,46 @@ export const trendPercentTicks = (maxRate = 0) => {
 
 // "1,25%" style label (Indonesian decimal comma, trailing zeros dropped)
 export const formatAxisPercent = (value) => `${String(Number((Number(value) || 0).toFixed(2))).replace('.', ',')}%`;
+
+// Defect Area rows (Summary page, PSI LV.2 Supporting Report): one row per defect slot
+// with qty > 0. Photo = first usable photo of that slot (3 photo columns per defect:
+// link1-3 for defect 1, link4-6 for defect 2, ...).
+// includeDefect(name) optionally limits the defects (dashboard Defect Name filter).
+export const buildDefectAreaRows = (data = [], rawData = [], { includeDefect } = {}) => {
+  if (!data.length) return [];
+  const probe = buildKeyProbe(data, rawData);
+  const dateKey = findKey(probe, 'date');
+  const poKey = findKey(probe, 'po');
+  const articleKey = findKey(probe, 'article');
+  const modelKey = findKey(probe, 'model');
+  const slots = [];
+  for (let i = 1; i <= 25; i++) {
+    const nameKey = findKey(probe, `defect_name_${i}`, `defect name ${i}`, `defectname${i}`);
+    const qtyKey = findKey(probe, `qty_defect_${i}`, `qty defect ${i}`, `qtydefect${i}`);
+    if (!nameKey || !qtyKey) continue;
+    const photoKeys = [0, 1, 2]
+      .map((offset) => { const slot = (i - 1) * 3 + 1 + offset; return findKey(probe, `link${slot}`, `photo${slot}`); })
+      .filter(Boolean);
+    slots.push({ nameKey, qtyKey, photoKeys });
+  }
+  const text = (row, key) => (key ? String(row[key] ?? '').trim() : '');
+  const out = [];
+  data.forEach((row) => {
+    slots.forEach(({ nameKey, qtyKey, photoKeys }) => {
+      const name = text(row, nameKey);
+      const qty = parseNumber(row[qtyKey]);
+      if (!name || name === '-' || name === 'NO DATA' || qty <= 0) return;
+      if (includeDefect && !includeDefect(name)) return;
+      out.push({
+        date: text(row, dateKey),
+        po: text(row, poKey),
+        article: text(row, articleKey),
+        model: text(row, modelKey),
+        defectName: name,
+        qty,
+        photoUrl: photoKeys.map((k) => row[k]).find(isUsablePhotoUrl) || null,
+      });
+    });
+  });
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.po.localeCompare(b.po) || b.qty - a.qty);
+};

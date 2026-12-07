@@ -5,7 +5,8 @@ import {
   LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer, LabelList
 } from 'recharts';
-import { buildKeyProbe, findKey, parseNumber } from '../utils/dataUtils';
+import { buildKeyProbe, buildDefectAreaRows, findKey, formatDateStr, parseNumber } from '../utils/dataUtils';
+import { toPhotoProxyUrl } from '../utils/exportDefectAreaPDF';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -58,7 +59,55 @@ const CustomTooltip = ({ active, payload, label }) => {
   return null;
 };
 
-const SummaryView = ({ data, rawData, headerMetadata }) => {
+// PSI LV.2 Supporting Report: Defect Area table (Date, PO, Article, Model, Defect Name, Photo Defect)
+const DefectAreaTable = ({ rows }) => (
+  <div className="industrial-border bg-white/5 p-4 w-full">
+    <h3 className="text-xs font-bold uppercase tracking-wider text-white/70 mb-3">
+      📷 Defect Area — {rows.length.toLocaleString()} defect
+    </h3>
+    {rows.length === 0 ? (
+      <div className="text-white/40 text-sm py-6 text-center">No defect data for the current filters.</div>
+    ) : (
+      <div className="overflow-x-auto">
+        <table className="w-full text-[11px] text-white border-collapse">
+          <thead>
+            <tr className="bg-[#1A0F5A] text-white/80 uppercase text-[10px]">
+              {['No', 'Date', 'PO', 'Article', 'Model', 'Defect Name', 'Qty Defect', 'Photo Defect'].map((h) => (
+                <th key={h} className="border border-white/15 px-2 py-2 font-bold">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} className="odd:bg-white/[0.03] text-center">
+                <td className="border border-white/10 px-2 py-1">{i + 1}</td>
+                <td className="border border-white/10 px-2 py-1 whitespace-nowrap">{formatDateStr(r.date) || r.date}</td>
+                <td className="border border-white/10 px-2 py-1">{r.po || '-'}</td>
+                <td className="border border-white/10 px-2 py-1">{r.article || '-'}</td>
+                <td className="border border-white/10 px-2 py-1">{r.model || '-'}</td>
+                <td className="border border-white/10 px-2 py-1 text-left font-semibold">{r.defectName}</td>
+                <td className="border border-white/10 px-2 py-1 font-bold text-[#FF6A00]">{r.qty.toLocaleString()}</td>
+                <td className="border border-white/10 p-1" style={{ width: 150 }}>
+                  {r.photoUrl ? (
+                    <a href={r.photoUrl} target="_blank" rel="noreferrer">
+                      <img src={toPhotoProxyUrl(r.photoUrl)} alt={r.defectName} loading="lazy" className="mx-auto object-contain" style={{ height: 100, maxWidth: 140 }} />
+                    </a>
+                  ) : <span className="text-white/30">No photo</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </div>
+);
+
+const SummaryView = ({ data, rawData, headerMetadata, isSupportingReport = false, defectFilter }) => {
+  const defectAreaRows = useMemo(() => (isSupportingReport
+    ? buildDefectAreaRows(data || [], rawData || [], { includeDefect: defectFilter && defectFilter.length ? (n) => defectFilter.includes(n) : undefined })
+    : []), [isSupportingReport, data, rawData, defectFilter]);
+
   const { byDateMultiLine, factories, byFactory } = useMemo(() => {
     if (!data || data.length === 0 || !rawData || rawData.length === 0) {
       return { byDateMultiLine: [], factories: [], byFactory: [] };
@@ -164,7 +213,9 @@ const SummaryView = ({ data, rawData, headerMetadata }) => {
 
       <div className="flex flex-col gap-5 mt-4">
 
-        {isEmpty ? (
+        {isSupportingReport ? (
+          <DefectAreaTable rows={defectAreaRows} />
+        ) : isEmpty ? (
           <div className="flex-1 flex items-center justify-center text-white/40 text-lg">
             No data available for the current filters.
           </div>
