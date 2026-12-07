@@ -26,8 +26,8 @@ export default defineConfig({
     }
   },
   server: {
-    host: '0.0.0.0',
-    port: 5173,
+    host: '192.168.43.210',
+    port: 5173, // 4173 dipakai server dashboard (npm run psi-server)
 
     proxy: {
       '/appsheet-img': {
@@ -37,11 +37,11 @@ export default defineConfig({
       },
       // API server PSI (server/index.mjs) — data PSI LV.2 dari DB m100 + foto defect
       '/api/psi': {
-        target: `http://localhost:${process.env.PSI_API_PORT || 3011}`,
+        target: `http://localhost:${process.env.PSI_API_PORT || 4173}`,
         changeOrigin: true
       },
       '/photos': {
-        target: `http://localhost:${process.env.PSI_API_PORT || 3011}`,
+        target: `http://localhost:${process.env.PSI_API_PORT || 4173}`,
         changeOrigin: true
       }
     }
