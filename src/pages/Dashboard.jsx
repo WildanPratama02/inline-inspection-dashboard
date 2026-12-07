@@ -23,6 +23,7 @@ import {
   parseNumber,
   toLocalISODate,
   formatDateStr,
+  buildDefectAreaRows,
   getInspectorType,
   getT1qmInspectionTypes,
   isT1qmDateAnomaly,
@@ -31,6 +32,7 @@ import {
   normalizeDefectName
 } from '../utils/dataUtils';
 import { exportToPDF } from '../utils/exportPDF';
+import { exportDefectAreaPDF } from '../utils/exportDefectAreaPDF';
 
 const Dashboard = () => {
   const [baseData, setData] = useState({ raw: [], summary: [], psiSupport: [], psiFromDb: false });
@@ -634,7 +636,20 @@ const Dashboard = () => {
             }
           }}
           onExportPDF={async () => {
-            if (viewMode === 'summary') {
+            if (viewMode === 'summary' && activeTab === 'PSI LV.2' && psiSource === 'support') {
+              const rows = buildDefectAreaRows(tabFilteredData, data.raw, {
+                includeDefect: filters.defectName && filters.defectName.length ? (n) => filters.defectName.includes(n) : undefined,
+              });
+              const joinOrAll = (v) => (v && v.length ? v.join(', ') : 'ALL');
+              setExportStatus({ visible: true, message: 'Loading defect photos…', progress: 0, total: 0 });
+              await exportDefectAreaPDF(rows, {
+                date: filters.startDate && filters.startDate !== 'ALL'
+                  ? (filters.startDate === filters.endDate ? formatDateStr(filters.startDate) : `${formatDateStr(filters.startDate)} - ${formatDateStr(filters.endDate)}`)
+                  : 'All Time',
+                factory: joinOrAll(filters.factory), cell: joinOrAll(filters.cell), po: joinOrAll(filters.po), model: joinOrAll(filters.model),
+              }, 'PSI_LV2_Supporting_Defect_Area.pdf', (progress, total) => setExportStatus({ visible: true, message: 'Loading defect photos…', progress, total }));
+              setExportStatus({ visible: false, message: '', progress: 0, total: 0 });
+            } else if (viewMode === 'summary') {
               setExportStatus({ visible: true, message: 'Capturing summary…', progress: 0, total: 0 });
               await exportToPDF('summary-canvas', `Summary_Export.pdf`);
               setExportStatus({ visible: false, message: '', progress: 0, total: 0 });
@@ -675,7 +690,10 @@ const Dashboard = () => {
       ) : viewMode === 'dashboard' ? (
         <DashboardContentView id="dashboard-canvas" data={tabFilteredData} rawData={data.raw} filters={effectiveFilters} activeTab={activeTab} />
       ) : (
-        <SummaryView data={tabFilteredData} rawData={data.raw} headerMetadata={{
+        <SummaryView data={tabFilteredData} rawData={data.raw}
+          isSupportingReport={activeTab === 'PSI LV.2' && psiSource === 'support'}
+          defectFilter={filters.defectName}
+          headerMetadata={{
           model: filters.model && filters.model.length > 0 ? filters.model.join(', ') : 'ALL',
           factory: filters.factory && filters.factory.length > 0 ? filters.factory.join(', ') : 'ALL',
           cell: filters.cell && filters.cell.length > 0 ? filters.cell.join(', ') : 'ALL',
