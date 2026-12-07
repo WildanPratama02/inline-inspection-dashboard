@@ -316,23 +316,21 @@ export const groupTrendDefects = (defects = []) => TREND_DEFECT_GROUPS.map((grou
 });
 
 // Tabs whose Trend Defect numerator is the row's Total Defect instead of the group's defect qty.
-export const TREND_TOTAL_DEFECT_TABS = ['PSI LV.2', '3rd Party'];
+export const TREND_TOTAL_DEFECT_TABS = [];
 export const usesTotalDefectTrend = (tab) => TREND_TOTAL_DEFECT_TABS.includes(tab);
 
-// Soiling defects left out on the Total Defect tabs, following the Inspection_Performance Cell report:
-// both leave out "LACE / VELCRO / SPEED LACE : CONTAMINATION"; PSI LV.2 also leaves out OVERFLOWING CEMENT.
+// Soiling defects left out of the Trend Defect:
+// None: LACE / VELCRO / SPEED LACE : CONTAMINATION and OVERFLOWING CEMENT count as Soiling on every tab.
 const TREND_SOILING_EXCLUDE = {
-  'PSI LV.2': /LACE|OVERFLOWING\s*CEMENT/i,
-  '3rd Party': /LACE/i,
 };
 export const trendSoilingExclude = (tab) => TREND_SOILING_EXCLUDE[tab];
 
 // Trend Defect bar data, computed from inspection rows.
-// Default (CFA, PSI LV.1, T1QM), per group (Soiling / Bonding):
+// Default (CFA, PSI LV.1, PSI LV.2, T1QM), per group (Soiling / Bonding):
 //   qty        = sum of that group's defect qty
 //   inspection = sum of inspectionKey (qty_inspection, or sample_lot for CFA) over the
 //                rows that contain at least one defect of that group
-// Total Defect mode (totalDefectKey given — PSI LV.2 / 3rd Party), per group:
+// Total Defect mode (totalDefectKey given — 3rd Party), per group:
 //   every defect slot of the group adds its row's inspectionKey and totalDefectKey, so a row
 //   with 3 Soiling defects counts 3 times (same as the Inspection_Performance Cell report);
 //   soilingExclude (trendSoilingExclude(tab)) drops defect names from Soiling
@@ -349,7 +347,10 @@ export const computeTrendDefectFromRows = (rows = [], { inspectionKey, totalDefe
     const qtyKey = findKey(probe, `qty_defect_${i}`, `qty defect ${i}`, `qtydefect${i}`);
     if (nameKey && qtyKey) slots.push([nameKey, qtyKey]);
   }
-  const totals = TREND_DEFECT_GROUPS.map((g) => ({ key: g.key, label: g.label, qty: 0, inspection: 0 }));
+  const groups = TREND_DEFECT_GROUPS.map((g) => (g.key === 'SOILING' && soilingExclude
+    ? { ...g, match: (name) => g.match(name) && !soilingExclude.test(name) }
+    : g));
+  const totals = groups.map((g) => ({ key: g.key, label: g.label, qty: 0, inspection: 0 }));
   rows.forEach((row) => {
     const hit = new Set();
     slots.forEach(([nameKey, qtyKey]) => {
@@ -357,7 +358,7 @@ export const computeTrendDefectFromRows = (rows = [], { inspectionKey, totalDefe
       const qty = parseNumber(row[qtyKey]);
       if (!name || name === '-' || qty <= 0) return;
       if (includeDefect && !includeDefect(name)) return;
-      TREND_DEFECT_GROUPS.forEach((g, idx) => {
+      groups.forEach((g, idx) => {
         if (g.match(name)) { totals[idx].qty += qty; hit.add(idx); }
       });
     });

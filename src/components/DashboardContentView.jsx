@@ -336,7 +336,7 @@ const DashboardContentView = ({ data, rawData, filters, id, preloadedImages, act
 
   // Trend Defect: per group, qty defect / inspection qty of the rows that contain that group's
   // defect. CFA divides by Sample Lot, other tabs by Qty Inspection.
-  // PSI LV.2 and 3rd Party: each defect slot of the group adds its row's Total Defect / Qty Inspection.
+  // All tabs: qty defect of the group / qty inspection (row counted once).
   const trendUsesTotalDefect = usesTotalDefectTrend(currentTab);
   const trendRows = useMemo(() => {
     const probe = buildKeyProbe(data || [], rawData || []);

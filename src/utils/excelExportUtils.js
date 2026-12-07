@@ -896,7 +896,7 @@ export const exportToExcelDetail = (data = [], rawData = [], resolveInspectorTyp
   // --- Trend Defect: Soiling / Bonding (same rule as the dashboard chart) ---
   // Per group: qty defect / inspection qty of the rows that contain that group's defect.
   // CFA divides by sample lot, other tabs by qty inspection.
-  // PSI LV.2 and 3rd Party: each defect slot of the group adds its row's Total Defect / Qty Inspection.
+  // All tabs: qty defect of the group / qty inspection (row counted once).
   {
     const sampleLotKey = activeTab === 'CFA' ? findKey(firstItem, 'sample_lot', 'sample lot') : null;
     const trendTotalDefectKey = usesTotalDefectTrend(activeTab) ? findKey(firstItem, 'total_defect', 'total defect') : undefined;

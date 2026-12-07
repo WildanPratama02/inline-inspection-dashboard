@@ -511,7 +511,7 @@ const AqlEmailExportView = ({
   const trendProbe = buildKeyProbe(rawData);
   const trendInspectionKey = findKey(trendProbe, 'qty_inspection', 'qty inspection');
   // Trend Defect numerator = Total Defect of the rows that contain the group's defect
-  const trendTotalDefectKey = findKey(trendProbe, 'total_defect', 'total defect');
+  const trendTotalDefectKey = undefined; // qty defect of the group / qty inspection
   const overallLimits = useMemo(() => getAqlLimits(overallStats.qtyChecking), [overallStats.qtyChecking]);
   const overallAllDefects = useMemo(() => computeAllDefects(aqlData, rawData), [aqlData, rawData]);
   const overallTopDefects = useMemo(() => overallAllDefects.slice(0, 5), [overallAllDefects]);
