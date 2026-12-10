@@ -446,5 +446,30 @@ export const buildDefectAreaRows = (data = [], rawData = [], { includeDefect } =
       });
     });
   });
-  return out.sort((a, b) => a.date.localeCompare(b.date) || a.po.localeCompare(b.po) || b.qty - a.qty);
+  // Dates come as DD/MM/YYYY (sheet / m100) or YYYY-MM-DD: sort on YYYYMMDD.
+  const dateSortKey = (d) => { const m = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? m[3] + m[2].padStart(2, '0') + m[1].padStart(2, '0') : d.replace(/-/g, ''); };
+  return out.sort((a, b) => dateSortKey(a.date).localeCompare(dateSortKey(b.date)) || a.po.localeCompare(b.po) || b.qty - a.qty);
+};
+
+// Spreadsheet column names that differ from the m100 DB rows → m100 names.
+// rawData mixes both sources and many views resolve column keys from one row
+// (often an m100 row), so a sheet row with "a-grade" / "defect_name1" read 0 / no defect.
+const SHEET_KEY_RENAMES = [
+  [/^a-grade$/, () => 'total_a_grade'],
+  [/^b-grade$/, () => 'b_grade'],
+  [/^defect_name(\d+)$/, (n) => `defect_name_${n}`],
+  [/^defect_classification_(\d+)$/, (n) => `classification_${n}`],
+];
+export const canonicalizeSheetRow = (row) => {
+  const out = {};
+  Object.entries(row).forEach(([key, value]) => {
+    let target = key;
+    for (const [re, to] of SHEET_KEY_RENAMES) {
+      const m = key.match(re);
+      if (m) { target = to(m[1]); break; }
+    }
+    if (target !== key && Object.prototype.hasOwnProperty.call(row, target)) target = key; // never overwrite a real column
+    out[target] = value;
+  });
+  return out;
 };

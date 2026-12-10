@@ -1,7 +1,7 @@
 import axios from 'axios';
 import Papa from 'papaparse';
 import { fetchPsiRows } from './psiApiService';
-import { getInspectorType } from '../utils/dataUtils';
+import { canonicalizeSheetRow, getInspectorType } from '../utils/dataUtils';
 
 const RAW_DATA_URL = 'https://docs.google.com/spreadsheets/d/1a-uVy2HfZlitzW1kJ-DGoVisnKbIVKeFZRahH4QwL6I/export?format=csv&gid=1063163792';
 const SUMMARY_DATA_URL = 'https://docs.google.com/spreadsheets/d/1a-uVy2HfZlitzW1kJ-DGoVisnKbIVKeFZRahH4QwL6I/export?format=csv&gid=445107403';
@@ -12,6 +12,7 @@ const CFA_DATA_URL = 'https://docs.google.com/spreadsheets/d/1kr0Ae1b5m2cTTY_gKQ
 const PSI_LEVELS = ['PSI LV.1', 'PSI LV.2'];
 
 const sheet = (url) => axios.get(url).catch(() => ({ data: '' }));
+
 
 export const fetchData = async () => {
   try {
@@ -27,7 +28,7 @@ export const fetchData = async () => {
       skipEmptyLines: true,
       transformHeader: (h) => h.toLowerCase().trim().replace(/\s+/g, '_'),
       transform: (v) => v.trim()
-    }).data;
+    }).data.map(canonicalizeSheetRow);
 
     // Baris PSI LV.2 dari spreadsheet (laporan AppSheet) — sumber halaman
     // SUPPORTING REPORT PSI LV.2. Disimpan terpisah dari data utama (m100 DB).

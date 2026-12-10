@@ -186,3 +186,9 @@ test('builds one Defect Area row per defect slot with its photo', async () => {
   ]);
   assert.equal(buildDefectAreaRows(rows, rows, { includeDefect: (n) => n === 'BONDING GAP' }).length, 1);
 });
+
+test('renames spreadsheet columns to the m100 names', async () => {
+  const { canonicalizeSheetRow } = await import('./dataUtils.js');
+  const row = canonicalizeSheetRow({ 'a-grade': '105', 'b-grade': '2', defect_name1: 'X', defect_name12: 'Y', defect_classification_1: 'MINOR', qty_defect_1: '2', defect1: 'ADD' });
+  assert.deepEqual(row, { total_a_grade: '105', b_grade: '2', defect_name_1: 'X', defect_name_12: 'Y', classification_1: 'MINOR', qty_defect_1: '2', defect1: 'ADD' });
+});
