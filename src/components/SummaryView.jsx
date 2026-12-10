@@ -103,7 +103,7 @@ const DefectAreaTable = ({ rows }) => (
   </div>
 );
 
-// showDefectArea: AQL 3rd Party, T1QM and PSI LV.2 (report + supporting) show the Defect Area table.
+// showDefectArea: CFA, PSI LV.1, AQL 3rd Party, T1QM and PSI LV.2 (report + supporting) show the Defect Area table.
 // includeDefect(name): dashboard Defect Name filter.
 const SummaryView = ({ data, rawData, headerMetadata, showDefectArea = false, includeDefect }) => {
   const defectAreaRows = useMemo(() => (showDefectArea

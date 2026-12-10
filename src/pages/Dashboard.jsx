@@ -423,6 +423,8 @@ const Dashboard = () => {
   // Summary Defect Area table (Date, PO, Article, Model, Defect Name, Qty Defect, Photo Defect)
   const defectAreaTitle = activeTab === '3rd Party' ? 'AQL 3RD PARTY'
     : activeTab === 'T1QM' ? 'T1QM'
+    : activeTab === 'CFA' ? 'CFA'
+    : activeTab === 'PSI LV.1' ? 'PSI LV.1'
     : activeTab === 'PSI LV.2' ? (psiSource === 'support' ? 'PSI LV.2 SUPPORTING REPORT' : 'PSI LV.2')
     : null;
   const defectAreaInclude = useMemo(() => {
