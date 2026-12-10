@@ -48,7 +48,7 @@ const ROW_H = 84;
 const HEAD_H = 20;
 const MARGIN = 20;
 
-// rows: buildDefectAreaRows() output. header: { date, factory, cell, po, model }.
+// rows: buildDefectAreaRows() output. header: { title, date, factory, cell, po, model }.
 export const exportDefectAreaPDF = async (rows, header = {}, filename = 'Defect_Area.pdf', onProgress) => {
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
   const pageW = pdf.internal.pageSize.getWidth();
@@ -67,7 +67,7 @@ export const exportDefectAreaPDF = async (rows, header = {}, filename = 'Defect_
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(13);
     pdf.setTextColor(26, 15, 90);
-    pdf.text('PSI LV.2 SUPPORTING REPORT — DEFECT AREA', MARGIN, MARGIN + 10);
+    pdf.text(`${header.title || 'INSPECTION'} — DEFECT AREA`, MARGIN, MARGIN + 10);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(8);
     pdf.setTextColor(60);

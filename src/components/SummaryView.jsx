@@ -103,10 +103,12 @@ const DefectAreaTable = ({ rows }) => (
   </div>
 );
 
-const SummaryView = ({ data, rawData, headerMetadata, isSupportingReport = false, defectFilter }) => {
-  const defectAreaRows = useMemo(() => (isSupportingReport
-    ? buildDefectAreaRows(data || [], rawData || [], { includeDefect: defectFilter && defectFilter.length ? (n) => defectFilter.includes(n) : undefined })
-    : []), [isSupportingReport, data, rawData, defectFilter]);
+// showDefectArea: AQL 3rd Party, T1QM and PSI LV.2 (report + supporting) show the Defect Area table.
+// includeDefect(name): dashboard Defect Name filter.
+const SummaryView = ({ data, rawData, headerMetadata, showDefectArea = false, includeDefect }) => {
+  const defectAreaRows = useMemo(() => (showDefectArea
+    ? buildDefectAreaRows(data || [], rawData || [], { includeDefect })
+    : []), [showDefectArea, data, rawData, includeDefect]);
 
   const { byDateMultiLine, factories, byFactory } = useMemo(() => {
     if (!data || data.length === 0 || !rawData || rawData.length === 0) {
@@ -213,7 +215,7 @@ const SummaryView = ({ data, rawData, headerMetadata, isSupportingReport = false
 
       <div className="flex flex-col gap-5 mt-4">
 
-        {isSupportingReport ? (
+        {showDefectArea ? (
           <DefectAreaTable rows={defectAreaRows} />
         ) : isEmpty ? (
           <div className="flex-1 flex items-center justify-center text-white/40 text-lg">

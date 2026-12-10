@@ -420,6 +420,19 @@ const Dashboard = () => {
   }, [filteredData, data.raw, inspectorTypeMap]);
 
   // Apply activeTab auto-filter on top of filteredData
+  // Summary Defect Area table (Date, PO, Article, Model, Defect Name, Qty Defect, Photo Defect)
+  const defectAreaTitle = activeTab === '3rd Party' ? 'AQL 3RD PARTY'
+    : activeTab === 'T1QM' ? 'T1QM'
+    : activeTab === 'PSI LV.2' ? (psiSource === 'support' ? 'PSI LV.2 SUPPORTING REPORT' : 'PSI LV.2')
+    : null;
+  const defectAreaInclude = useMemo(() => {
+    const selected = filters.defectName;
+    if (!selected || !selected.length) return undefined;
+    return activeTab === 'T1QM'
+      ? (n) => selected.includes(normalizeDefectName(n))
+      : (n) => selected.includes(n.trim());
+  }, [filters.defectName, activeTab]);
+
   const tabFilteredData = useMemo(() => {
     if (!filteredData || filteredData.length === 0) return [];
     if (activeTab === 'SUMMARY RFT') return filteredData;
@@ -636,10 +649,8 @@ const Dashboard = () => {
             }
           }}
           onExportPDF={async () => {
-            if (viewMode === 'summary' && activeTab === 'PSI LV.2' && psiSource === 'support') {
-              const rows = buildDefectAreaRows(tabFilteredData, data.raw, {
-                includeDefect: filters.defectName && filters.defectName.length ? (n) => filters.defectName.includes(n) : undefined,
-              });
+            if (viewMode === 'summary' && defectAreaTitle) {
+              const rows = buildDefectAreaRows(tabFilteredData, data.raw, { includeDefect: defectAreaInclude });
               const joinOrAll = (v) => (v && v.length ? v.join(', ') : 'ALL');
               setExportStatus({ visible: true, message: 'Loading defect photos…', progress: 0, total: 0 });
               await exportDefectAreaPDF(rows, {
@@ -647,7 +658,8 @@ const Dashboard = () => {
                   ? (filters.startDate === filters.endDate ? formatDateStr(filters.startDate) : `${formatDateStr(filters.startDate)} - ${formatDateStr(filters.endDate)}`)
                   : 'All Time',
                 factory: joinOrAll(filters.factory), cell: joinOrAll(filters.cell), po: joinOrAll(filters.po), model: joinOrAll(filters.model),
-              }, 'PSI_LV2_Supporting_Defect_Area.pdf', (progress, total) => setExportStatus({ visible: true, message: 'Loading defect photos…', progress, total }));
+                title: defectAreaTitle,
+              }, `${defectAreaTitle.replace(/[^A-Z0-9]+/gi, '_')}_Defect_Area.pdf`, (progress, total) => setExportStatus({ visible: true, message: 'Loading defect photos…', progress, total }));
               setExportStatus({ visible: false, message: '', progress: 0, total: 0 });
             } else if (viewMode === 'summary') {
               setExportStatus({ visible: true, message: 'Capturing summary…', progress: 0, total: 0 });
@@ -691,8 +703,8 @@ const Dashboard = () => {
         <DashboardContentView id="dashboard-canvas" data={tabFilteredData} rawData={data.raw} filters={effectiveFilters} activeTab={activeTab} />
       ) : (
         <SummaryView data={tabFilteredData} rawData={data.raw}
-          isSupportingReport={activeTab === 'PSI LV.2' && psiSource === 'support'}
-          defectFilter={filters.defectName}
+          showDefectArea={Boolean(defectAreaTitle)}
+          includeDefect={defectAreaInclude}
           headerMetadata={{
           model: filters.model && filters.model.length > 0 ? filters.model.join(', ') : 'ALL',
           factory: filters.factory && filters.factory.length > 0 ? filters.factory.join(', ') : 'ALL',
