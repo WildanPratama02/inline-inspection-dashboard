@@ -60,48 +60,63 @@ const CustomTooltip = ({ active, payload, label }) => {
 };
 
 // PSI LV.2 Supporting Report: Defect Area table (Date, PO, Article, Model, Defect Name, Photo Defect)
-const DefectAreaTable = ({ rows }) => (
-  <div className="industrial-border bg-white/5 p-4 w-full">
-    <h3 className="text-xs font-bold uppercase tracking-wider text-white/70 mb-3">
-      📷 Defect Area — {rows.length.toLocaleString()} defect
-    </h3>
-    {rows.length === 0 ? (
-      <div className="text-white/40 text-sm py-6 text-center">No defect data for the current filters.</div>
-    ) : (
-      <div className="overflow-x-auto">
-        <table className="w-full text-[11px] text-white border-collapse">
-          <thead>
-            <tr className="bg-[#1A0F5A] text-white/80 uppercase text-[10px]">
-              {['No', 'Date', 'PO', 'Article', 'Model', 'Defect Name', 'Qty Defect', 'Photo Defect'].map((h) => (
-                <th key={h} className="border border-white/15 px-2 py-2 font-bold">{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={i} className="odd:bg-white/[0.03] text-center">
-                <td className="border border-white/10 px-2 py-1">{i + 1}</td>
-                <td className="border border-white/10 px-2 py-1 whitespace-nowrap">{formatDateStr(r.date) || r.date}</td>
-                <td className="border border-white/10 px-2 py-1">{r.po || '-'}</td>
-                <td className="border border-white/10 px-2 py-1">{r.article || '-'}</td>
-                <td className="border border-white/10 px-2 py-1">{r.model || '-'}</td>
-                <td className="border border-white/10 px-2 py-1 text-left font-semibold">{r.defectName}</td>
-                <td className="border border-white/10 px-2 py-1 font-bold text-[#FF6A00]">{r.qty.toLocaleString()}</td>
-                <td className="border border-white/10 p-1" style={{ width: 150 }}>
-                  {r.photoUrl ? (
-                    <a href={r.photoUrl} target="_blank" rel="noreferrer">
-                      <img src={toPhotoProxyUrl(r.photoUrl)} alt={r.defectName} loading="lazy" className="mx-auto object-contain" style={{ height: 100, maxWidth: 140 }} />
-                    </a>
-                  ) : <span className="text-white/30">No photo</span>}
-                </td>
+const DefectAreaTable = ({ rows }) => {
+  const totalQtyDefect = rows.reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
+
+  return (
+    <div className="industrial-border bg-white/5 p-4 w-full">
+      <h3 className="text-xs font-bold uppercase tracking-wider text-white/70 mb-3">
+        📷 Defect Area — {rows.length.toLocaleString()} defect
+      </h3>
+      {rows.length === 0 ? (
+        <div className="text-white/40 text-sm py-6 text-center">No defect data for the current filters.</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-[11px] text-white border-collapse">
+            <thead>
+              <tr className="bg-[#1A0F5A] text-white/80 uppercase text-[10px]">
+                {['No', 'Date', 'PO', 'Article', 'Model', 'Defect Name', 'Qty Defect', 'Photo Defect'].map((h) => (
+                  <th key={h} className="border border-white/15 px-2 py-2 font-bold">{h}</th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    )}
-  </div>
-);
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i} className="odd:bg-white/[0.03] text-center">
+                  <td className="border border-white/10 px-2 py-1">{i + 1}</td>
+                  <td className="border border-white/10 px-2 py-1 whitespace-nowrap">{formatDateStr(r.date) || r.date}</td>
+                  <td className="border border-white/10 px-2 py-1">{r.po || '-'}</td>
+                  <td className="border border-white/10 px-2 py-1">{r.article || '-'}</td>
+                  <td className="border border-white/10 px-2 py-1">{r.model || '-'}</td>
+                  <td className="border border-white/10 px-2 py-1 text-left font-semibold">{r.defectName}</td>
+                  <td className="border border-white/10 px-2 py-1 font-bold text-[#FF6A00]">{r.qty.toLocaleString()}</td>
+                  <td className="border border-white/10 p-1" style={{ width: 150 }}>
+                    {r.photoUrl ? (
+                      <a href={r.photoUrl} target="_blank" rel="noreferrer">
+                        <img src={toPhotoProxyUrl(r.photoUrl)} alt={r.defectName} loading="lazy" className="mx-auto object-contain" style={{ height: 100, maxWidth: 140 }} />
+                      </a>
+                    ) : <span className="text-white/30">No photo</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="bg-[#1A0F5A] font-bold text-white border-t-2 border-white/30">
+                <td colSpan={6} className="border border-white/15 px-3 py-2 text-right uppercase tracking-wider">
+                  Total QTY Defect
+                </td>
+                <td className="border border-white/15 px-2 py-2 text-center text-[#FF6A00]">
+                  {totalQtyDefect.toLocaleString()}
+                </td>
+                <td className="border border-white/15 px-2 py-2"></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};
 
 // showDefectArea: CFA, PSI LV.1, AQL 3rd Party, T1QM and PSI LV.2 (report + supporting) show the Defect Area table.
 // includeDefect(name): dashboard Defect Name filter.
