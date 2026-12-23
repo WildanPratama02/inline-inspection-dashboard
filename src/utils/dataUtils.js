@@ -136,6 +136,104 @@ export const toLocalISODate = (date) => {
   return `${y}-${m}-${d}`;
 };
 
+const makeLocalDate = (year, month, day) => {
+  const date = new Date(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) return null;
+  return date;
+};
+
+// Parse sheet / m100 date values ("DD/MM/YYYY" or "YYYY-MM-DD") as local dates.
+// Avoids `new Date('YYYY-MM-DD')` which parses as UTC and can shift the day.
+export const parseLocalDate = (value) => {
+  if (value instanceof Date) {
+    if (isNaN(value.getTime())) return null;
+    return makeLocalDate(value.getFullYear(), value.getMonth() + 1, value.getDate());
+  }
+  const str = String(value ?? '').trim();
+  if (!str || str === 'ALL' || str === '-') return null;
+
+  let match = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s|$)/);
+  if (match) return makeLocalDate(Number(match[3]), Number(match[2]), Number(match[1]));
+
+  match = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s]|$)/);
+  if (match) return makeLocalDate(Number(match[1]), Number(match[2]), Number(match[3]));
+
+  const parsed = new Date(str);
+  if (isNaN(parsed.getTime())) return null;
+  return makeLocalDate(parsed.getFullYear(), parsed.getMonth() + 1, parsed.getDate());
+};
+
+export const toDateKey = (value) => {
+  const date = parseLocalDate(value);
+  return date ? toLocalISODate(date) : '';
+};
+
+// Date range filter using normalized YYYY-MM-DD keys (inclusive). startDate/endDate
+// use the same format as DateRangePicker ('ALL' = unbounded).
+export const isDateInRange = (value, startDate = 'ALL', endDate = 'ALL') => {
+  const hasStart = Boolean(startDate && startDate !== 'ALL');
+  const hasEnd = Boolean(endDate && endDate !== 'ALL');
+  if (!hasStart && !hasEnd) return true;
+
+  const rowKey = toDateKey(value);
+  if (!rowKey) return false;
+  if (hasStart) {
+    const startKey = toDateKey(startDate) || String(startDate);
+    if (rowKey < startKey) return false;
+  }
+  if (hasEnd) {
+    const endKey = toDateKey(endDate) || String(endDate);
+    if (rowKey > endKey) return false;
+  }
+  return true;
+};
+
+// Resolve the inspection date column of a row. Besides named columns
+// (date / tanggal / tgl), the AQL & T1QM spreadsheet exports store the date in
+// an unnamed column (blank header → key ""), so detect that by its date value.
+export const findDateKey = (item) => {
+  if (!item || typeof item !== 'object') return null;
+  const named = findKey(item, 'date', 'tanggal', 'tgl');
+  if (named) return named;
+  const unnamed = Object.keys(item).find(
+    (key) => !String(key).trim() && parseLocalDate(item[key]) !== null
+  );
+  return unnamed ?? null;
+};
+
+export const getISODates = (rows = []) => {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  let commonKey = null;
+  for (const row of rows) {
+    const key = findDateKey(row);
+    if (key !== null) { commonKey = key; break; }
+  }
+  if (commonKey === null) return [];
+
+  const dates = [];
+  rows.forEach((row) => {
+    if (!row || typeof row !== 'object') return;
+    const key = Object.prototype.hasOwnProperty.call(row, commonKey)
+      ? commonKey
+      : findDateKey(row);
+    if (key === null) return;
+    const iso = toDateKey(row[key]);
+    if (iso) dates.push(iso);
+  });
+  return dates;
+};
+
+// Default date filter: today if the rows contain today's date, else the latest date.
+export const pickLatestISODate = (rows = [], today = toLocalISODate(new Date())) => {
+  const uniqueDates = [...new Set(getISODates(rows))].sort();
+  if (uniqueDates.length === 0) return 'ALL';
+  return uniqueDates.includes(today) ? today : uniqueDates[uniqueDates.length - 1];
+};
+
 export const formatDateStr = (dateStr) => {
   if (!dateStr || dateStr === 'ALL') return '';
   const parts = String(dateStr).split('-');
@@ -467,6 +565,11 @@ export const canonicalizeSheetRow = (row) => {
     for (const [re, to] of SHEET_KEY_RENAMES) {
       const m = key.match(re);
       if (m) { target = to(m[1]); break; }
+    }
+    // The raw inspection sheet has an unnamed date column (blank header).
+    // Papa Parse yields it as key "" — normalize it to "date" so date filters work.
+    if (target === key && !String(key).trim() && !Object.prototype.hasOwnProperty.call(row, 'date')) {
+      target = 'date';
     }
     if (target !== key && Object.prototype.hasOwnProperty.call(row, target)) target = key; // never overwrite a real column
     out[target] = value;

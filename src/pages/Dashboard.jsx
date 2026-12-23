@@ -21,8 +21,10 @@ import {
   findKey,
   buildKeyProbe,
   parseNumber,
-  toLocalISODate,
   formatDateStr,
+  findDateKey,
+  isDateInRange,
+  pickLatestISODate,
   buildDefectAreaRows,
   getInspectorType,
   getT1qmInspectionTypes,
@@ -117,39 +119,11 @@ const Dashboard = () => {
 
       // Setelah data dimuat, set default tanggal ke hari ini
       // Jika tidak ada data hari ini, fallback ke tanggal terbaru di data
-      const today = toLocalISODate(new Date());
-
       const lv2 = result.rawData.filter(row => getInspectorType(row.inspector, row) === 'PSI LV.2');
       const initialRows = lv2.length ? lv2 : result.rawData;
-      if (initialRows.length > 0) {
-        const firstItem = initialRows[0];
-        const dateKey = Object.keys(firstItem).find(k =>
-          k.toLowerCase().includes('date')
-        );
-
-        if (dateKey) {
-          // Normalisasi semua tanggal di data ke format YYYY-MM-DD
-          const allDates = initialRows
-            .map(item => {
-              const ds = item[dateKey];
-              if (!ds) return null;
-              if (ds.includes('/')) {
-                const [d, m, y] = ds.split('/').map(Number);
-                return toLocalISODate(new Date(y, m - 1, d));
-              }
-              const parsed = new Date(ds);
-              return isNaN(parsed.getTime()) ? null : toLocalISODate(parsed);
-            })
-            .filter(Boolean);
-
-          const uniqueDates = [...new Set(allDates)].sort();
-          const hasToday = uniqueDates.includes(today);
-          const defaultDate = hasToday ? today : uniqueDates[uniqueDates.length - 1];
-
-          if (defaultDate) {
-            setFilters(prev => ({ ...prev, startDate: defaultDate, endDate: defaultDate }));
-          }
-        }
+      const defaultDate = pickLatestISODate(initialRows);
+      if (defaultDate !== 'ALL') {
+        setFilters(prev => ({ ...prev, startDate: defaultDate, endDate: defaultDate }));
       }
 
       // Build dynamic inspector-type map from Google Sheet type_inspection column
@@ -182,7 +156,7 @@ const Dashboard = () => {
 
     // Get a representative item for the active tab to correctly identify filter keys
     const firstItem = data.raw.find(item => resolveInspectorType(item.inspector, item) === activeTab) || data.raw[0] || {};
-    const dateKey = findKey(firstItem, 'date');
+    const dateKey = findDateKey(firstItem);
     
     // Pre-find keys for all categorical filters
     const filterKeys = {};
@@ -204,31 +178,8 @@ const Dashboard = () => {
   const typeInspectionKey = findKey(firstItem, 'type_inspection', 'type inspection');
 
     const checkDateInRange = (item) => {
-      if (!dateKey) return true;
-      const dateStr = item[dateKey];
-      if (!dateStr) return false;
-
-      let itemDate;
-      if (dateStr.includes('/')) {
-        const [d, m, y] = dateStr.split('/').map(Number);
-        itemDate = new Date(y, m - 1, d);
-      } else {
-        itemDate = new Date(dateStr);
-      }
-
-      if (isNaN(itemDate.getTime())) return false;
-      itemDate.setHours(0, 0, 0, 0);
-      const itemTime = itemDate.getTime();
-
-      const start = filters.startDate !== 'ALL' ? new Date(filters.startDate) : null;
-      if (start) start.setHours(0, 0, 0, 0);
-      const startTime = start ? start.getTime() : -Infinity;
-
-      const end = filters.endDate !== 'ALL' ? new Date(filters.endDate) : null;
-      if (end) end.setHours(23, 59, 59, 999);
-      const endTime = end ? end.getTime() : Infinity;
-
-      return itemTime >= startTime && itemTime <= endTime;
+      if (dateKey === null) return true;
+      return isDateInRange(item[dateKey], filters.startDate, filters.endDate);
     };
 
     const getOptionsForField = (fieldKey) => {
@@ -331,7 +282,7 @@ const Dashboard = () => {
     if (!data.raw || data.raw.length === 0) return [];
 
     const firstItem = data.raw.find(item => resolveInspectorType(item.inspector, item) === activeTab) || data.raw[0] || {};
-    const dateKey = findKey(firstItem, 'date');
+    const dateKey = findDateKey(firstItem);
 
     // Pre-find keys for each active filter
     const activeFilterKeys = {};
@@ -353,31 +304,8 @@ const Dashboard = () => {
     const inspectorKeyFD = findKey(firstItem, 'inspector');
 
     const checkDateInRange = (item) => {
-      if (!dateKey) return true;
-      const dateStr = item[dateKey];
-      if (!dateStr) return false;
-
-      let itemDate;
-      if (dateStr.includes('/')) {
-        const [d, m, y] = dateStr.split('/').map(Number);
-        itemDate = new Date(y, m - 1, d);
-      } else {
-        itemDate = new Date(dateStr);
-      }
-
-      if (isNaN(itemDate.getTime())) return false;
-      itemDate.setHours(0, 0, 0, 0);
-      const itemTime = itemDate.getTime();
-
-      const start = filters.startDate !== 'ALL' ? new Date(filters.startDate) : null;
-      if (start) start.setHours(0, 0, 0, 0);
-      const startTime = start ? start.getTime() : -Infinity;
-
-      const end = filters.endDate !== 'ALL' ? new Date(filters.endDate) : null;
-      if (end) end.setHours(23, 59, 59, 999);
-      const endTime = end ? end.getTime() : Infinity;
-
-      return itemTime >= startTime && itemTime <= endTime;
+      if (dateKey === null) return true;
+      return isDateInRange(item[dateKey], filters.startDate, filters.endDate);
     };
 
     return data.raw.filter(item => {
@@ -440,7 +368,7 @@ const Dashboard = () => {
     if (activeTab === 'SUMMARY RFT') return filteredData;
     const firstItem = data.raw[0] || {};
     const inspectorKey = findKey(firstItem, 'inspector');
-    const dateKey = findKey(firstItem, 'date');
+    const dateKey = findDateKey(firstItem);
     return filteredData.filter(item => {
       const inspName = inspectorKey ? item[inspectorKey] : null;
       if (resolveInspectorType(inspName, item) !== activeTab) return false;
@@ -508,9 +436,9 @@ const Dashboard = () => {
       // ── Smart date expansion ──
       // If the selected factory/cell has no data in current date range, expand to ALL
       if (['cell', 'factory', 'model', 'po', 'inspector', 'article', 'defectName'].includes(key) && Array.isArray(value) && value.length > 0) {
-        const dateKey = findKey(firstItem, 'date');
+        const dateKey = findDateKey(firstItem);
         const filterColKey = findKey(firstItem, key);
-        if (dateKey && filterColKey) {
+        if (dateKey !== null && filterColKey) {
           const startDate = nextFilters.startDate;
           const endDate = nextFilters.endDate;
 
@@ -518,21 +446,8 @@ const Dashboard = () => {
             const itemVal = String(item[filterColKey] || '');
             if (!value.includes(itemVal)) return false;
 
-            if (startDate === 'ALL' || endDate === 'ALL') return true;
-            const dateStr = item[dateKey];
-            if (!dateStr) return false;
-            let itemDate;
-            if (dateStr.includes('/')) {
-              const [d, m, y] = dateStr.split('/').map(Number);
-              itemDate = new Date(y, m - 1, d);
-            } else {
-              itemDate = new Date(dateStr);
-            }
-            if (isNaN(itemDate.getTime())) return false;
-            itemDate.setHours(0, 0, 0, 0);
-            const start = new Date(startDate); start.setHours(0, 0, 0, 0);
-            const end = new Date(endDate); end.setHours(23, 59, 59, 999);
-            return itemDate >= start && itemDate <= end;
+            if (startDate === 'ALL' && endDate === 'ALL') return true;
+            return isDateInRange(item[dateKey], startDate, endDate);
           });
 
           if (!hasDataInRange) {
@@ -565,32 +480,7 @@ const Dashboard = () => {
   };
 
   // Default date for a row set: today if it has data today, else its latest date
-  const pickDefaultDate = (rows) => {
-    let defaultDate = 'ALL';
-    if (rows && rows.length > 0) {
-      const firstItem = rows[0];
-      const dateKey = Object.keys(firstItem).find(k => k.toLowerCase().includes('date'));
-      if (dateKey) {
-        const today = toLocalISODate(new Date());
-        const allDates = rows
-          .map(item => {
-            const ds = item[dateKey];
-            if (!ds) return null;
-            if (ds.includes('/')) {
-              const [d, m, y] = ds.split('/').map(Number);
-              return toLocalISODate(new Date(y, m - 1, d));
-            }
-            const parsed = new Date(ds);
-            return isNaN(parsed.getTime()) ? null : toLocalISODate(parsed);
-          })
-          .filter(Boolean);
-        const uniqueDates = [...new Set(allDates)].sort();
-        const hasToday = uniqueDates.includes(today);
-        defaultDate = (hasToday ? today : uniqueDates[uniqueDates.length - 1]) || 'ALL';
-      }
-    }
-    return defaultDate;
-  };
+  const pickDefaultDate = (rows) => pickLatestISODate(rows);
 
   const resetFilters = (defaultDate) => {
     setFilters({

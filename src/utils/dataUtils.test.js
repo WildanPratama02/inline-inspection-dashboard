@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { TREND_DEFECT_GROUPS, computeTrendDefectFromRows, trendSoilingExclude, usesTotalDefectTrend, formatAxisPercent, trendPercentTicks, getInspectorType, groupTrendDefects, isUsablePhotoUrl, getT1qmInspectionTypes, getT1qmStatusCounts, isT1qmDateAnomaly, isT1qmType, matchesT1qmInspectionType, normalizeDefectName, parseNumber } from './dataUtils.js';
+import { TREND_DEFECT_GROUPS, computeTrendDefectFromRows, trendSoilingExclude, usesTotalDefectTrend, formatAxisPercent, trendPercentTicks, getInspectorType, groupTrendDefects, isUsablePhotoUrl, getT1qmInspectionTypes, getT1qmStatusCounts, isT1qmDateAnomaly, isT1qmType, matchesT1qmInspectionType, normalizeDefectName, parseNumber, parseLocalDate, isDateInRange, findDateKey, pickLatestISODate, canonicalizeSheetRow } from './dataUtils.js';
 
 test('groups only the supported T1QM inspection types', () => {
   for (const type of ['T1QM 1', 'T1QM 2', 'T1QM 3']) {
@@ -188,7 +188,37 @@ test('builds one Defect Area row per defect slot with its photo', async () => {
 });
 
 test('renames spreadsheet columns to the m100 names', async () => {
-  const { canonicalizeSheetRow } = await import('./dataUtils.js');
   const row = canonicalizeSheetRow({ 'a-grade': '105', 'b-grade': '2', defect_name1: 'X', defect_name12: 'Y', defect_classification_1: 'MINOR', qty_defect_1: '2', defect1: 'ADD' });
   assert.deepEqual(row, { total_a_grade: '105', b_grade: '2', defect_name_1: 'X', defect_name_12: 'Y', classification_1: 'MINOR', qty_defect_1: '2', defect1: 'ADD' });
+});
+
+test('maps the sheet unnamed date column to date so date filters can read it', () => {
+  const row = canonicalizeSheetRow({ id: 'abc', '': '22/12/2026', inspector: 'X', type_inspection: 'AQL3RD PARTY' });
+  assert.equal(row.date, '22/12/2026');
+  assert.equal(Object.prototype.hasOwnProperty.call(row, ''), false);
+  assert.equal(findDateKey(row), 'date');
+  assert.equal(findDateKey({ '': '22/12/2026' }), '');
+});
+
+test('parses DD/MM/YYYY and YYYY-MM-DD as local dates and filters inclusively', () => {
+  assert.equal(parseLocalDate('22/12/2026').getDate(), 22);
+  assert.equal(parseLocalDate('2026-12-22').getMonth(), 11);
+  assert.equal(parseLocalDate('31/02/2026'), null);
+  assert.equal(isDateInRange('22/12/2026', '2026-12-22', '2026-12-22'), true);
+  assert.equal(isDateInRange('2026-12-22', '2026-12-22', '2026-12-22'), true);
+  assert.equal(isDateInRange('21/12/2026', '2026-12-22', '2026-12-22'), false);
+  assert.equal(isDateInRange('23/12/2026', '2026-12-22', '2026-12-22'), false);
+  assert.equal(isDateInRange('', '2026-12-22', '2026-12-22'), false);
+  assert.equal(isDateInRange('01/01/2000', 'ALL', 'ALL'), true);
+});
+
+test('picks today when available else the latest date across mixed row shapes', () => {
+  const rows = [
+    { date: '21/12/2026' },
+    { '': '22/12/2026' },
+    canonicalizeSheetRow({ '': '20/12/2026' }),
+  ];
+  assert.equal(pickLatestISODate(rows, '2026-12-23'), '2026-12-22');
+  assert.equal(pickLatestISODate(rows, '2026-12-21'), '2026-12-21');
+  assert.equal(pickLatestISODate([], '2026-12-23'), 'ALL');
 });

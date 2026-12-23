@@ -1,14 +1,38 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { parseLocalDate } from '../utils/dataUtils';
+
+const toPickerDate = (value) => (value && value !== 'ALL' ? parseLocalDate(value) : null);
 
 const DateRangePicker = ({ startDate, endDate, onRangeChange, theme = 'dark' }) => {
   const isLight = theme === 'light';
   const [isOpen, setIsOpen] = useState(false);
-  const [tempStart, setTempStart] = useState(startDate === 'ALL' ? null : new Date(startDate));
-  const [tempEnd, setTempEnd] = useState(endDate === 'ALL' ? null : new Date(endDate));
+  const [tempStart, setTempStart] = useState(() => toPickerDate(startDate));
+  const [tempEnd, setTempEnd] = useState(() => toPickerDate(endDate));
   
   const [leftMonth, setLeftMonth] = useState(new Date());
   const [rightMonth, setRightMonth] = useState(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1));
   const popoverRef = useRef(null);
+
+  // Opening the picker always starts from the currently active filter
+  // (tab changes / external resets never leave a stale draft selection).
+  const handleToggle = () => {
+    if (!isOpen) {
+      const start = toPickerDate(startDate);
+      const end = toPickerDate(endDate);
+      setTempStart(start);
+      setTempEnd(end);
+      const focus = start || end;
+      if (focus) {
+        const rangeSpansMonths = start && end && (
+          start.getFullYear() !== end.getFullYear() || start.getMonth() !== end.getMonth()
+        );
+        const right = rangeSpansMonths ? end : new Date(focus.getFullYear(), focus.getMonth() + 1, 1);
+        setLeftMonth(new Date(focus.getFullYear(), focus.getMonth(), 1));
+        setRightMonth(new Date(right.getFullYear(), right.getMonth(), 1));
+      }
+    }
+    setIsOpen((open) => !open);
+  };
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -185,7 +209,7 @@ const DateRangePicker = ({ startDate, endDate, onRangeChange, theme = 'dark' }) 
   return (
     <div className="relative" ref={popoverRef}>
       <button
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={handleToggle}
         className={`px-3 py-1.5 text-xs outline-none min-w-[240px] flex justify-between items-center rounded transition-colors border font-semibold ${
           isLight
             ? 'bg-white border-slate-300 text-slate-800 hover:border-blue-500 shadow-sm'

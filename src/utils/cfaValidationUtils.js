@@ -1,4 +1,4 @@
-import { parseNumber } from './dataUtils.js';
+import { parseNumber, isDateInRange } from './dataUtils.js';
 
 // ── 29 STANDARD DEFECT DICTIONARY ──
 export const STANDARD_DEFECTS = [
@@ -610,29 +610,7 @@ export const calculateCfaValidationMetrics = (dataset = [], filters = {}) => {
 
     // 5. Date Range filter on the latest T1QM validation date (same DATE as the Excel export)
     if (startDate !== 'ALL' || endDate !== 'ALL') {
-      const rawDate = row.validationDate || row.date;
-      if (!rawDate) return false;
-      let rowDate;
-      if (rawDate.includes('/')) {
-        const [d, m, y] = rawDate.split('/').map(Number);
-        rowDate = new Date(y, m - 1, d);
-      } else {
-        rowDate = new Date(rawDate);
-      }
-      if (isNaN(rowDate.getTime())) return false;
-      rowDate.setHours(0, 0, 0, 0);
-      const rowTime = rowDate.getTime();
-
-      if (startDate !== 'ALL') {
-        const start = new Date(startDate);
-        start.setHours(0, 0, 0, 0);
-        if (rowTime < start.getTime()) return false;
-      }
-      if (endDate !== 'ALL') {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        if (rowTime > end.getTime()) return false;
-      }
+      if (!isDateInRange(row.validationDate || row.date, startDate, endDate)) return false;
     }
 
     return true;
